@@ -2,6 +2,27 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-03 - Claude Code: OCR speed, level 1 (recogniser-only lines, opt-in `ocr.fast_lines`)
+
+* Owner asked: the OCR is too big / too slow for Leon's flow (175 boxes per sim photo, identity still from the sim);
+  1) change the OCR part, 2) a smaller / more effective OCR model, 3) only if still slow, a different model.
+* Measured first (RapidOCR 3.10, PP-OCRv6 small): one call on a 475 x 140 label = det 273 ms + cls 5 ms + rec 29 ms;
+  the text-DETECTION model is ~89 % of the time, and the YOLO size_label box already says where the text is.
+* `src/box_ocr.py`: `cut_lines()` (columns + lines from projection profiles, dark frame ignored) and
+  `SizeTextReader(fast_lines=True)`: recogniser only on those lines, own orientation and 180 degrees, kept only when
+  clear (same rule as the normal read: mean conf >= retry_flip_below and a word of >= 4 chars), else the normal read.
+  Crops below 40 px skip it. **Off by default**; config key `ocr.fast_lines` read by `scripts/test_webcam_box.py`
+  and `src/box_target_view.py` (no profile sets it). Decisions, thresholds and the two-source rule are unchanged.
+* Bench (`ocr_bench.py`, scratch; Drive synthetic crops 09_grasp_output, 3 spines + 3 size labels at 32-140 px,
+  blur 0.8, JPEG 80, 2 threads): same reads (98 % size, REF 40 -> 43 %), 0 confident wrong; label 140 px 83 -> 34 ms,
+  spine 140 px 164 -> 81 ms; at 32 px spines it is slower (fallback), hence the 40 px floor. INT8 dynamic quantisation
+  of det + rec: slower (82 vs 59 ms) and **1 confident wrong REF** -> rejected. PP-OCRv6 tiny det / rec not tested
+  (model download blocked here). Synthetic crops only: no real-crop or live A/B yet.
+* Tests: `tests/test_ocr_fast_lines.py` (8). Full suite here: 655 passed, 28 failed; the same 28 fail without this
+  change (`data/rak/inventaris.csv` is not in git: test_run_target.py, test_validate_box_targets.py).
+* Open: bench on real crops (laptop / AI PC, incl. `--configs base,dettiny,tiny,fasttiny`); replay A/B with
+  `ocr.fast_lines: true` before any profile turns it on (owner); not committed (owner's word).
+
 ## 2026-11-10 - Claude Code: product and brand as two crops, final runs repeated (`fqzg*`)
 
 * Owner asked: the crop called BRAND held the product name (Essential Pro); keep the product apart from the brand (the

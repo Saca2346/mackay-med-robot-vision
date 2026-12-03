@@ -227,7 +227,8 @@ def run(args):
     def new_reader():
         return SizeTextReader(cfg["ocr"]["engine"], cfg["ocr"]["retry_flip_below"],
                               threads=1 if workers == 2 else int(cfg["ocr"].get("threads", 2)),
-                              backend=cfg["ocr"].get("backend", "onnxruntime"))
+                              backend=cfg["ocr"].get("backend", "onnxruntime"),
+                              fast_lines=bool(cfg["ocr"].get("fast_lines", False)))
     reader = new_reader()
     catalog = Catalog(resolve(cfg.get("verify", {}).get("catalog_csv", "data/gtin_catalog.csv")))
     readers = [reader] + [new_reader() for _ in range(workers - 1)]
