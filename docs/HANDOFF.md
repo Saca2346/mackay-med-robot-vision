@@ -14,7 +14,7 @@ Newest entry first. One entry per finished piece of work: date, who, what change
   model ends with a clear status.
 * Open: run on the AI PC (`--ocr-cuda` and CPU) and the laptop (`intel:gpu.0`) with the real detector; the nvidia-smi
   and typeperf paths have never run on real hardware (localized Windows counter names are matched by instance only).
-  Not committed.
+  Committed in PR #3.
 
 ## 2026-12-07 - Claude Code: skim per shelf view in the time-based service (`SkimCache`, `look`)
 
@@ -30,7 +30,7 @@ Newest entry first. One entry per finished piece of work: date, who, what change
   scratch folder only.
 * Open: live RealSense test (moving camera, light changes vs the NCC 0.9 threshold), the real detector, OCR on the AI PC
   GPU. Under 2 s for every request needs GPU OCR or fewer OCR calls per read (the second changes the evidence code:
-  owner decision). Not committed.
+  owner decision). Committed in PR #3.
 
 ## 2026-12-07 - Claude Code: time-based detection on real dataset photos; read planner fix
 
@@ -44,7 +44,7 @@ Newest entry first. One entry per finished piece of work: date, who, what change
 * Result after the fix, CPU, budget 8 s: 8 requests -> 6 PICK (2.9-5.4 s, 1-3 reads of 19-20 boxes), 2 TIMEOUT
   (angiolite: size text too small from that distance, skim missed it; a product not on the shelf). Reading all 20 boxes
   of the same photo: 11.5 s / 13.0 s per request. Full suite: 669 passed, the same 28 failed.
-* Not tested: real YOLO, AI PC GPU, live camera, the other dataset photos. Not committed (owner's word).
+* Not tested: real YOLO, AI PC GPU, live camera, the other dataset photos. Committed in PR #3.
 
 ## 2026-12-07 - Claude Code: time-based (deadline) detection, light AI PC service (`docs/TIME_BASED_DETECTION.md`)
 
@@ -61,7 +61,7 @@ Newest entry first. One entry per finished piece of work: date, who, what change
   1300 -> 520 ms; service smoke test with real OCR + decision code and a fake detector: one-source read -> no PICK.
   Full suite here: 668 passed, 28 failed = the same 28 as on 3 Dec (`data/rak/inventaris.csv` not in git).
 * Not tested: AI PC GPU (2-4 GB is an estimate), YOLO inside the service, real photos / Tasks 1-3, live camera,
-  accuracy vs the final `read_all` reader. Open: AI PC A/B with `nvidia-smi`; not committed (owner's word).
+  accuracy vs the final `read_all` reader. Open: AI PC A/B with `nvidia-smi`; committed in PR #3.
 
 ## 2026-12-03 - Claude Code: OCR speed, level 1 (recogniser-only lines, opt-in `ocr.fast_lines`)
 
