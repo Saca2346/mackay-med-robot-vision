@@ -91,7 +91,7 @@ def cut_lines(img: np.ndarray, max_lines: int = 12) -> list[tuple[np.ndarray, np
 class SizeTextReader:
     def __init__(self, engine: str = "rapidocr", retry_flip_below: float = 0.80, det_limit=("max", 1280),
                  threads: int = 0, use_cuda: bool = False, backend: str = "onnxruntime",
-                 fast_lines: bool = False, fast_min_side: int = 40):
+                 fast_lines: bool = False, fast_min_side: int = 40, cuda_options: dict | None = None):
         """det_limit: ukuran gambar untuk detektor teks RapidOCR. Bawaan RapidOCR ("min", 736) memperbesar crop
         panjang-tipis sampai detektor gagal (tidak ada teks sama sekali) dan 10x lebih lambat; ("max", 1280)
         membaca paling banyak di 89 crop size_label dataset (lihat docs/BOX_PIPELINE.md).
@@ -105,7 +105,10 @@ class SizeTextReader:
         is ~89 % of one OCR call), in the crop's own orientation and turned 180 degrees; only a clear read (mean
         confidence >= retry_flip_below and a word of >= 4 characters, the same rule as below) is kept, anything else
         goes the normal way. Off by default. Synthetic bench 3 Dec (ocr_bench.py): same reads, 0 wrong, 2-2.4x faster
-        at 100-140 px crops; slower below ~40 px (fast_min_side), so smaller crops skip it. Needs rapidocr >= 2."""
+        at 100-140 px crops; slower below ~40 px (fast_min_side), so smaller crops skip it. Needs rapidocr >= 2.
+        cuda_options (with use_cuda, rapidocr >= 2): onnxruntime CUDA provider options, e.g. {"gpu_mem_limit": 1 << 30,
+        "arena_extend_strategy": "kSameAsRequested", "cudnn_conv_algo_search": "HEURISTIC"} (docs/TIME_BASED_DETECTION.md).
+        RapidOCR's own defaults (kNextPowerOfTwo, EXHAUSTIVE) are kept when None."""
         self.engine_name = engine
         self.retry_flip_below = retry_flip_below
         self.fast_lines, self.fast_min_side = bool(fast_lines), int(fast_min_side)
@@ -125,6 +128,8 @@ class SizeTextReader:
                         params["EngineConfig.onnxruntime.inter_op_num_threads"] = 1
                     if use_cuda:
                         params["EngineConfig.onnxruntime.use_cuda"] = True
+                        for key, value in (cuda_options or {}).items():
+                            params[f"EngineConfig.onnxruntime.cuda_ep_cfg.{key}"] = value
                     self._engine = None
                     if backend == "openvino" and not use_cuda:
                         try:
