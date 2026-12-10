@@ -2,6 +2,156 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-10 - Claude Code: focus reading (search only for the requested box), GPU before / after, service measured on the AI PC
+
+* Owner asked: search only for the requested box (no whole-shelf reading), compare with the old 20-24 GB set-up, why the GPU
+  need was so large, what happens when it is not available (shared lab PC), PP-OCRv6 small vs medium, slower evidence videos,
+  why boxes are "not read" and how to fix it; a shorter deck in the 3 Dec template.
+* `aipc/tasks/aipc_tasks.py`: `--focus K` (default -1 = off). After the skim order only the boxes whose skim showed the
+  requested name / number / REF are read, plus at most K others; the rest is never read (`STAGE` focus_read / focus_skipped /
+  focus_list). Order only; MATCH still needs one read with two sources. Not a default (owner decision).
+* Measured on the AI PC, Task 3 41 requests, process tree + nvidia-smi every 0.5 s (`focus_1210.sh`, `out/fc_*`):
+  24 processes read-all (8 Dec `res_*`): GPU 19.7 GiB (Tasks 1-2) / 16.8 (Task 3, 20 proc.), RAM 35.3 GiB, 20 reads / request.
+  12 + stop at PICK: 11.0 GiB, 15.6 reads. 12 + `--focus 2`: 10.7 GiB, 6.6 reads, "not on shelf" 3.30 -> 1.54 s median.
+  6 + `--focus 2`: 5.5-6.1 GiB, RAM 13 GiB, 6.2 reads. Every set-up: 11 / 20 right, 0 wrong, 0 absent green; Tasks 1-2 same boxes.
+  Leo Drive (high-resolution photos): 12 processes still 16.5-17.0 GiB (each process keeps its largest crop's arena); 6 proc.
+  9.6 GiB, one look-alike-heavy photo (Accuforce 5 x 15) 13.3 s. `--focus 6`: 9.2 reads, same 11 / 0, K09 / K11 / K12 / K13
+  still not read (the skim ranks them low) -> a larger margin does not help.
+* Not read under focus: K09, K11, K12, K13 (skim did not point). Read without focus they give one source -> no PICK lost today;
+  once a second source is readable they would be. Remedies offered: better skim on small print, expand-if-not-found, closer
+  verify view, name variants (owner review).
+* PR #3 time-based service on the AI PC (`pr3_svc/`, own folder, real model B + OCR; `svc_1210.sh`, measure_resources.py):
+  OCR on CUDA: service GPU 1.8 GiB, RAM 2.7 GiB, about 1 core; 7 / 20 right, 0 wrong. OCR on CPU: GPU 0.5 GiB, RAM 2.1 GiB,
+  up to 16 cores; 9 / 20, 0 wrong. Replaces the 2-4 GB estimate.
+* PP-OCRv6 small vs medium (8 Dec runs): medium with 12 processes filled the card (23.5 GiB), mentor photo 0.57 -> 3.02 s;
+  with 4 processes 13 / 20 right but no PICK on the mentor photo and Task 3 max 11.2 s. Small stays the reader.
+* Videos (`process_video_1210.py`, modes task3 / tasks / leo, PV_EXTRA, PV_TAG; `pv_1210.sh`, `pv2_1210.sh`): slow motion x6
+  (Tasks 1-2, Leo) and x4 (Task 3), focus + 6 processes, "not read" tiles. Deck `hasil_20261210/Vision_Update_20261210.html`
+  (11 slides, 3 Dec template); full 23-slide deck kept beside it.
+* Catalog: only the note column of the 28 rows rewritten to "Owner-verified YYYY-MM-DD"; inventory untouched, a checklist page for
+  the 7 "CEK ULANG" rows (owner).
+* Owner's written decision (10 Dec, Saca): barcode stays off / optional; LOT, REF, GTIN need not be read; identity from the
+  main print (product + size detail, + printed date when requested) when it is unique on the shelf, even among boxes of the
+  same brand and product. Implemented opt-in as `--text-identity 1` in `aipc_tasks.py` only (`_text_tag`, `_text_unique`,
+  same test in `score`); `src/box_verifier.py` unchanged. A/B on every scored set (`textid_1210.sh`, `out/tb_*`, `out/tt_*`),
+  every green counted: TP 70 -> 82, FP 0 -> 0, FN 30 -> 18, TN 2,174 (N 2,274); 13 text-rule decisions, all on the requested
+  box (Task 3 K11 K14 K20; webcam sets K09 K11 K12 K14 K19 K20). Task 3 with stop at PICK (`textid2_1210.sh`): text rule
+  14 / 20 right, 0 wrong, max 3.56 s; text rule + focus 13 / 20 (K11 not pointed at by the skim), every PICK < 2 s, "not on
+  shelf" 1.72 s. Still without PICK: K08, K18 (dated, printed date not read), K13 (size only partly read). AGENTS.md rule 1
+  not edited: the owner decides whether the rule becomes the default and how AGENTS.md records it.
+* Bug fixed (10 Dec): PICK crops in videos could come from an earlier run (`save_parts` wrote into an existing folder with
+  the same key; text-rule PICKs had no OCR record). `save_parts` now clears its folder, `full()` keeps the record for
+  text-rule candidates, `process_video_1210.py` uses its own key per video. Every 10 Dec video re-rendered (`pv4_1210.sh`,
+  `*_slow_final.mp4`, `task3_slow_textrule.mp4`) and the first renders deleted. Deck `hasil_20261210/Vision_Update_20261210/`
+  (index.html + videos/, 15 slides, real cases first; three zips for download).
+* Not committed (owner's word). Open: make `--text-identity 1 --focus 2 --stop-at-pick 1` the default (owner), the remedies
+  above, Scoreflex GTIN, Leo's 23 products not in the catalogue.
+
+## 2026-12-09 - Claude Code: top-k reading, REF order, second reader; new defaults; packages for Isaac Sim and Leon
+
+* Owner: Leo's one-product shelf photos (same box, other sizes) still took 2-3.4 s. On them the target was 1st-4th in
+  the reading order but 19-33 other box reads ended before it (all boxes read at once, competing for the GPU).
+* `aipc_tasks.py` (AI PC only, all order / scheduling, every decision from the same full reads): `--top-k K` reads the
+  skim's first K boxes, then the rest; `--ref-order 1` puts a box first when a REF in its skim text names the requested
+  size (src/box_ref.parse_refs, e.g. SCCDSR14150400049 = angiolite 4 x 49); `--second-reader p6m` (PP-OCRv6 medium in its
+  own 2 processes, SECOND_PROCS) reads the boxes left with ONE source when nothing was verified; `--stop-at-pick 1`
+  drops box reads not started after the PICK (demo only). A/B `tasks/topk_1209.sh`, `topk3` in `topk3_1209.sh`, tags
+  `tk_*`, 12 processes + look, 0 OCR engine errors:
+  - top-k 6: decisions identical (41 of 41 Task 3, every time-set and Drive PICK box); Drive < 2 s 3 -> 5 of 9.
+  - top-k 6 + REF order: identical decisions; Drive median 2.19 -> 1.41 s, < 2 s 3 -> 7 of 9 (Angiolite 3.60 -> 1.27,
+    Ryurei 3.42 -> 1.51, Nagomi 1.95 -> 1.16 s; Accuforce 3.72 -> 2.86, demo samples 2.27 -> 2.09 s still over).
+  - + second reader: Task 3 right 11 -> 13 (K13 at 11.1 s, K18 at 7.0 s), 0 wrong, 0 absent green (it ran on 21
+    absent requests); GPU 15.6 GiB. Not default.
+* **Defaults (owner): `final_1208.py` / `.sh` now add `--top-k 6 --ref-order 1`.** Measured (`f13_*`): T1 0.67 s, mentor
+  0.60 s, T2 0.71 s; Task 3 11 of 11 < 2 s, median 1.21 s, max 1.97 s; GPU 11.1 GiB, RAM 20.9 GiB. Kit on the laptop
+  CPU: Task 2 17.9 -> 6.5 s.
+* Packages (`hasil_20261209`, not in git): the updated Mackay_Vision_Complete kit (Isaac Sim: `run.py --depth
+  --intrinsics`, new defaults, `MODEL_DATASHEET.md`), `2_video_datasheet_json` (dashboard videos rendered with the new
+  defaults by `process_video_1208.py`, datasheet, events / result / grasp JSON), `3_detect_json_package` (`detect.py`
+  = kit `identify.py`: every box with the product read on it, `verified` = two-source rule; 7 of 7 on the mentor's photo,
+  104 s on a laptop CPU).
+* Owner's desktop test (other PC, CPU, 6 OCR processes, both packages unchanged): every example the same box as the AI
+  PC (3.2-4.4 s per PICK), synthetic depth identical, `detect.py` output identical to the example. Found: (1) `1_SETUP.bat`
+  line 9 had parentheses inside an `if (...)` block ("from was unexpected") - fixed; (2) a nested Downloads path made
+  `pip install torch` fail with WinError 206 (path > 260 chars) while the script still printed KIT READY - fixed: the
+  script warns on a path over 60 characters, stops with a message when any pip install fails, and `check_kit.py` checks
+  the torch install record; README says to use a short path such as `C:\Mackay_Vision_Complete`. Zips rebuilt.
+
+## 2026-12-08 - Claude Code: look-ahead skim (`--look 1`) in the AI PC reader; process-only videos
+
+* Owner asked: fix and improve the time targets not reached yet. Where the time went (final run `fqzg*`): the skim
+  (reading order only) took 0.37 s (Task 1), 0.68 s (Task 2) and 0.49-0.59 s per Task 3 request inside the PICK time.
+* `aipc/tasks/aipc_tasks.py --look 1` (AI PC only, laptop `src/` unchanged): `look(frame)` skims every box of a shelf view
+  BEFORE the request (while the robot positions itself) and keeps each box's skim text with its place and look; a box
+  of the request's own frame reuses it when IoU >= 0.6 and NCC >= 0.9 (16 x 128 grey print), else it is skimmed as
+  before. Order only, never evidence; every decision comes from the full reads of the request's own frame; the look's
+  OCR cache is cleared. Photo tasks look at the same photo; Task 3 looks once at the still of another take (N01); live
+  sets at the first still of their first take; Drive at the same photo. The look time is logged, not in the PICK time.
+* A/B on a quiet AI PC (`tasks/look_1208.sh`, tags `lk_*`, final flags of job 103, alternated, 5 runs per set):
+  T1 Drive 1.01 / 1.02 -> **0.78 / 0.76 s**, mentor's photo 0.82 / 0.84 -> **0.60 / 0.65 s**, T2 1.25 / 1.27 ->
+  **0.81 / 0.83 s** (max 0.87 s: the 1 s target reached on Tasks 1 and 2; look 0.25-0.61 s). Task 3 (look on N01):
+  < 2 s 8/11 -> **11/11**, median 1.61 -> 1.28 s, max (Accuforce K16) 2.18 -> 1.77 s, < 1 s 1/11; 826 of 840 boxes
+  reused the look, 14 skimmed again. Live replays: box20 median 1.75 -> 1.29 s (< 2 s 8 -> 11 of 13), box12 2.27 ->
+  1.89 s (1 -> 2 of 4), close camera 5.65 -> 4.70 s (0 of 4, still slow). Drive: the 8 PICKs 0.66-3.44 s (were
+  0.95-4.24), 2 of 8 < 2 s as before.
+* Decisions identical: 41 Task 3 requests (fqzg_t3 = lk_t3_0 = lk_t3_1), 40 live requests, every time-set PICK box,
+  0 wrong green everywhere. One Drive photo differs ("demo samples") in the untimed discovery (another request chosen,
+  as already seen on 10 Nov; OCR engine errors on the shared card: 82 / 21 retry fails in that run); the same request
+  with and without the look (`look_check_1208.py`, 3 + 3 alternated): PICK box 17 every time, 1.55-1.74 vs 1.83-2.07 s.
+* Resources measured (`tasks/measure_1208.py`, whole process tree every 0.5 s, card idle before: 1 MiB, 0 %; final
+  flags + --look 1). Time sets, 24 OCR processes (27 processes): GPU memory peak 20.2 GB (avg 17.3), GPU util peak
+  99 % (87 % while reading); RAM RSS peak 36.1 GB (USS 28.4 GB, avg RSS 33.9 GB) of 125 GB; CPU peak 3,132 % of one
+  thread = 98 % of the 32 threads (about 19 threads busy while reading); model + processes ready in 18 s. Task 3,
+  20 OCR processes: GPU memory peak 17.2 GB (avg 15.4), RSS peak 31.6 GB (USS 25.1), CPU peak 2,559 % (80 %), about 19
+  threads while reading. Roughly 0.8 GB GPU and 1.1 GB RAM per OCR process. `out/res_time_res.json`, `out/res_t3_res.json`.
+* Fewer OCR processes (owner; `tasks/procs_1208.sh`, same flags + --look 1, GiB, one session, 0 OCR engine errors in
+  every run). Decisions identical to 20 processes on all 41 Task 3 requests and every time-set PICK box.
+
+  | OCR processes | GPU mem peak | RAM RSS peak | CPU threads reading | T1 / mentor / T2 PICK (median of 5) | Task 3 median / max / < 2 s | all boxes read (T3 median) |
+  |---|---|---|---|---|---|---|
+  | 24 (T3: 20) | 19.7 (16.8) GiB | 35.3 (30.8) GiB | 19 | 0.80 / 0.63 / 0.78 s | 1.33 / 1.88 s / 11 of 11 | 2.40 s |
+  | 12 | 11.1 GiB | 20.5 GiB | 12 | 0.71 / 0.56 / 0.72 s | 1.23 / 1.83 s / 11 of 11 | 3.10 s |
+  | 8 | 8.2 GiB | 16.0 GiB | 9 | 0.61 / 0.53 / 0.75 s | 1.02 / 2.09 s / 10 of 11 | 3.76 s |
+
+  12 processes keep every target with about 45 % less GPU memory and 42 % less RAM; 8 is fastest to most PICKs but one
+  Task 3 request went over 2 s (2.09 s). Only reading every box to the end gets slower. One Task 3 pass per setting
+  (the run-to-run spread seen today is about 0.1 s).
+* **Owner: 12 OCR processes are the default** (with --look 1): `tasks/final_1208.py` / `final_1208.sh` hold the final
+  flags; `live_window_1208.py`, `look_check_1208.py` and the kit's `run.py` (GPU default 12, new `--look PHOTO|same`) use
+  them. Three repeats (`bash final_1208.sh f12 3 "time task3"`, tags `f12_*`, 0 OCR engine errors): every repeat 41 of
+  41 Task 3 decisions identical, 0 wrong, 0 absent green, every time-set PICK box the same. Over the 15 runs per set:
+  T1 Drive median 0.63 s (max 0.78), mentor's photo 0.55 s (0.67), T2 0.73 s (0.85): 15 of 15 under 1 s each. Task 3,
+  33 PICKs: median 1.22 s, max 1.87 s, 33 of 33 under 2 s, 6 under 1 s (per repeat median 1.25 / 1.13 / 1.20 s). GPU
+  memory peak 10.7-11.7 GiB, RAM RSS peak 20.5-20.9 GiB, CPU peak 48-51 % of 32 threads. The Mackay_Vision_Complete kit
+  was updated to the 8 Dec reader (same packaging changes, `CHANGES_FROM_AIPC.md` regenerated). Not repeated with 12:
+  the live replays and Drive (measured with 20 processes above).
+* OCR experiments (owner: fast_lines and PP-OCRv6 tiny / small / medium), 12 processes + look, tags `oab_*`
+  (`tasks/ocr_ab_1208.sh`, `ocr_ab2_1208.sh`, `ocr_profile_1208.py`, `ocr_crops_1208.py`; models: official PaddlePaddle
+  ONNX from huggingface, SHA-256 checked, in `../ocr_models/v6p_*`; modelscope.cn is not reachable from here).
+  - GPU profile of one OCR call (real reader inputs): size label 105 ms = det 42 % / rec 54 % / cls 3 %; spine tile
+    68 ms = det 20 % / rec 74 %. The CPU figure "det 89 %" of PR #3 does not hold on the GPU.
+  - fast_lines: recogniser-only 55 vs 109 ms per label, but the text equals the full read on only 8 of 46 labels (digit
+    tokens equal on 23 of 46). AND it never runs in the pipeline: PR #3 puts it in `SizeTextReader.read()`, which no
+    production path calls (labels go through `read_orient` / `read_once` in `box_evidence.py` /
+    `box_target_evidence.py`; PR #3's time service too). The `oab_fast` run = the base run (fast counter empty).
+  - p6s (PaddlePaddle small): same text as RapidOCR small on the checked crops; 41 of 41 Task 3 decisions as base.
+    p6t (tiny): 8.3 GiB GPU, faster on Task 3 (median 1.11 s) but lost K07 (10 of 11) and slower on Task 1 (0.96 /
+    1.26 s): not adopted. p6m (medium) with 12 processes: the 24 GiB card ran out of memory (3,334 engine errors):
+    invalid. Medium again with 4 processes (`oab_p6m4`, 10.7 GiB, 0 errors): Task 3 13 right boxes green instead of
+    11 (K13, K18 new, 0 wrong, 0 absent green) but median 1.76 s, max 11.2 s, 7 under 2 s, all boxes read 8.6 s; Task 1
+    1.03 s, Task 2 1.31 s, and the mentor's photo got NO PICK in any of 5 runs (base: box 4). Not a replacement.
+  - 229 spine crops, REF (proxy truth, `out/ocr_crops_1208.json`): v6s 112 exact / 1 wrong (231 ms), p6s 112 / 1,
+    p6t 109 / **5 wrong** (188 ms), p6m 108 / **0 wrong** (254 ms; 1 gained, 5 lost against v6s).
+  - Conclusion: keep PP-OCRv6 small. Tiny loses boxes and reads wrong REFs. Medium is slower and needs fewer processes,
+    but reads no wrong REF and found 2 more Task 3 boxes: worth testing only as a second reader for boxes left with
+    one source (recall), not as the first reader. No default changed.
+* Videos without narration (owner): `tasks/live_window_1208.py` + `rec_1208.sh` (Xvfb, ffmpeg, real speed, look
+  first, then the request: boxes -> PICK + crops; T1, mentor, T2, Task 3 K04 K10 K16 K21 K07, absent N02),
+  `evidence_video.py --plain` (status sentences off) for Leo's Drive photos. Laptop copies:
+  `results/aipc_20261104/look_1208/` (`live1208.mp4`, `videos/drive_run.mp4`, `drive_images_grid_39.jpg`, run JSONs).
+* OPEN: 1 s on the shelf (1/11), the close-camera live set (4.7 s), Drive photos with 20-35 boxes (> 2 s), OCR engine
+  errors on the shared card; laptop / kit adoption of `--look` is the owner's decision.
+
 ## 2026-12-07 - Claude Code: resource measurement script for the AI PC and laptop (`scripts/measure_resources.py`)
 
 * What: runs the real `time_detect.py serve`, sends looks / requests, samples CPU, RAM (and private bytes on Windows),
