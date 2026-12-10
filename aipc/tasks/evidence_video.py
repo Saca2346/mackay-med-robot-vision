@@ -34,6 +34,7 @@ PHOTOS = {"t1_drive": "results/drive_photos_20261029/src_photos/main/DCB_BBraun_
 FPS, W, BAR = 30, 1280, 96
 GREY, YELLOW, BLUE, GREEN = (150, 150, 150), (0, 220, 255), (220, 120, 20), (60, 200, 0)
 ALL = "--all-colours" in sys.argv
+PLAIN = "--plain" in sys.argv     # 8 Dec (owner): process only, no narration: request, clock and the result, no status text
 TITLE = {"t1_drive": "Task 1 (Drive photo)", "t1_orig": "Task 1 (mentor's photo)", "t2_drive": "Task 2 (Drive photo)"}
 
 
@@ -213,13 +214,16 @@ def frames(photo, run, text, slow, hold, label="", cdir=None):
                 f" - other boxes finish at {t_end:.2f} s" if t >= t_end and t_end > pick[0] else "")
         elif t >= t_end:
             status = "no box verified: every box held or another identity"
+        if PLAIN:
+            status = (f"PICK  {pick[0]:.2f} s" if pick and t >= pick[0] else
+                      "no box verified" if not pick and t >= t_end else "")
         if inset is not None and t >= pick[0]:
             img[BAR:BAR + inset.shape[0], inset_x:inset_x + inset.shape[1]] = inset
         if strip is not None:
             y = BAR + base.shape[0]
             if (pick and t >= pick[0]) or (not pick and t >= t_end):
                 img[y:y + strip.shape[0]] = strip
-            else:
+            elif not PLAIN:
                 cv2.putText(img, "product / brand / detail / barcode: cut from the box when it is PICKed", (16, y + 40),
                             FONT, 0.7, (150, 150, 150), 2, AA)
         cv2.rectangle(img, (0, 0), (W, BAR), (29, 30, 34), -1)
@@ -335,5 +339,5 @@ if __name__ == "__main__":
                 w.put(fit(img, w_h(w)))
         if w:
             w.close()
-    for tj in [a for a in args if a != "--all-colours"]:
+    for tj in [a for a in args if a not in ("--all-colours", "--plain")]:
         task_video(out, tj)

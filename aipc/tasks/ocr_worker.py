@@ -32,21 +32,26 @@ def _models(code_dir):
 def _variant_params(code_dir):
     m = _models(code_dir)
     det = {"Det.model_path": os.path.join(m, "v5_server_det.onnx")}
-    return {"v6s": {}, "v5det": det,
+    # 8 Dec: the official PaddlePaddle PP-OCRv6 ONNX exports (huggingface PaddlePaddle/PP-OCRv6_<size>_<det|rec>_onnx),
+    # tiny / small / medium, det + rec of the same size; the character list from each model's inference.yml
+    p6 = {f"p6{s[0]}": {"Det.model_path": os.path.join(m, f"v6p_{s}_det_inference.onnx"),
+                        "Rec.model_path": os.path.join(m, f"v6p_{s}_rec_inference.onnx"),
+                        "Rec.rec_keys_path": os.path.join(m, f"v6p_{s}_rec_keys.txt")} for s in ("tiny", "small", "medium")}
+    return {**p6, "v6s": {}, "v5det": det,
             "v5srv": dict(det, **{"Rec.model_path": os.path.join(m, "v5_server_rec.onnx"),
                                   "Rec.rec_keys_path": os.path.join(m, "v5_server_dict.txt")}),
             "v5en": dict(det, **{"Rec.model_path": os.path.join(m, "v5_en_rec.onnx"),
                                  "Rec.rec_keys_path": os.path.join(m, "v5_en_dict.txt")})}
 
 
-def init(code_dir, device="cuda", threads=2, cls_cpu=False):
+def init(code_dir, device="cuda", threads=2, cls_cpu=False, variant=None):
     global _R
     sys.path.insert(0, code_dir)
     os.chdir(code_dir)
     import onnxruntime
     onnxruntime.preload_dlls()
     import rapidocr
-    variant = os.environ.get("OCR_VARIANT", "v6s")
+    variant = variant or os.environ.get("OCR_VARIANT", "v6s")   # 9 Dec: the second reader's pool passes its own
     extra = _variant_params(code_dir).get(variant, {})
 
     class _Arena(rapidocr.RapidOCR):
@@ -128,3 +133,71 @@ def run(img, use_cls=True):
 
 def ping(_=None):
     return os.getpid()
+
+
+# 8 Dec: FAST_LINES=1 experiment (PR #3 fast_lines on the AI PC): the recogniser alone on lines cut by projection
+# profiles (no text-detection model), in the crop's upright orientation and turned 180 degrees; only a clear read
+# (mean confidence >= clear, a word of >= 4 characters) is returned, else None (the caller reads the normal way).
+def _runs(profile, min_val, max_gap):
+    out, start, gap = [], None, 0
+    for i, v in enumerate(profile > min_val):
+        if v:
+            start = i if start is None else start
+            gap = 0
+        elif start is not None:
+            gap += 1
+            if gap > max_gap:
+                out.append((start, i - gap + 1))
+                start, gap = None, 0
+    if start is not None:
+        out.append((start, len(profile) - gap))
+    return out
+
+
+def cut_lines(img, max_lines=12):
+    """PR #3 src/box_ocr.cut_lines, unchanged: [(line image, 4x2 corners)]."""
+    import cv2
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    h, w = gray.shape
+    _, b = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    fg = b == 0 if (b == 0).mean() < 0.5 else b == 255
+    fg[:, :max(1, w // 100)] = False
+    fg[:, -max(1, w // 100):] = False
+    fg[:max(1, h // 50)] = False
+    fg[-max(1, h // 50):] = False
+    fg[fg.mean(axis=1) > 0.6, :] = False
+    fg[:, fg.mean(axis=0) > 0.6] = False
+    lines = []
+    for x0, x1 in _runs(fg.sum(axis=0), 0, max(3, int(0.04 * w))):
+        col = fg[:, x0:x1]
+        for y0, y1 in _runs(col.sum(axis=1), max(1, 0.01 * (x1 - x0)), max(1, int(0.01 * h))):
+            if y1 - y0 < max(5, 0.04 * h):
+                continue
+            xs = np.where(col[y0:y1].any(axis=0))[0]
+            if xs.size == 0:
+                continue
+            pad = max(2, (y1 - y0) // 6)
+            ya, yb = max(0, y0 - pad), min(h, y1 + pad)
+            xa, xb = max(0, x0 + xs[0] - pad), min(w, x0 + xs[-1] + 1 + pad)
+            lines.append((img[ya:yb, xa:xb], np.array([[xa, ya], [xb, ya], [xb, yb], [xa, yb]], np.float32)))
+    return lines[:max_lines]
+
+
+def run_fast(crop, clear=0.8):
+    """-> (tokens [(text, conf, poly)], flipped) of a clear recogniser-only read, or None."""
+    import cv2
+    from rapidocr.ch_ppocr_rec import TextRecInput
+    try:
+        img0 = cv2.rotate(crop, cv2.ROTATE_90_COUNTERCLOCKWISE) if crop.shape[0] > 1.5 * crop.shape[1] else crop
+        for flipped, img in ((False, img0), (True, cv2.rotate(img0, cv2.ROTATE_180))):
+            lines = cut_lines(img)
+            if not lines:
+                return None
+            out = _R._engine.text_rec(TextRecInput(img=[ln for ln, _ in lines]))
+            toks = [(str(t).strip(), float(s), q) for t, s, (_, q) in zip(out.txts, out.scores, lines) if str(t).strip()]
+            if toks and np.mean([c for _, c, _ in toks]) >= clear and max(len(t) for t, _, _ in toks) >= 4:
+                toks.sort(key=lambda r: (round(float(r[2][:, 1].mean()) / 20), float(r[2][:, 0].mean())))
+                return toks, flipped or img0 is not crop
+    except Exception as e:                       # noqa: BLE001
+        print(f"OCR_FAST_ERROR pid {os.getpid()}: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr, flush=True)
+    return None
