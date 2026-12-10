@@ -1029,7 +1029,8 @@ def main():
 
     def new_reader():
         return SizeTextReader(cfg["ocr"]["engine"], cfg["ocr"]["retry_flip_below"], threads=ocr_threads,
-                              use_cuda=ocr_cuda, backend=cfg["ocr"].get("backend", "onnxruntime"))
+                              use_cuda=ocr_cuda, backend=cfg["ocr"].get("backend", "onnxruntime"),
+                              fast_lines=bool(cfg["ocr"].get("fast_lines", False)))
 
     reader = new_reader() if req else None
     catalog = None

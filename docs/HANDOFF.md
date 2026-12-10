@@ -2,6 +2,15 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-11 - Claude Code: PR #3 merged with main; fast_lines on RapidOCR 3.9.2
+
+* Owner asked to resolve PR #3's conflict and merge it. Conflict only in this file: both sides kept, newest first
+  (8-10 Dec from main / PR #4, then 3-7 Dec from PR #3).
+* `src/box_ocr.py` `_read_lines` (opt-in `ocr.fast_lines`): RapidOCR 3.10 loads the recogniser lazily
+  (`_load_rec_model`), 3.9.2 (laptop, AI PC, kit) builds it as `text_rec`; now uses whichever exists. Before the fix
+  `tests/test_ocr_fast_lines.py` failed 3 times on 3.9.2 (AttributeError); behaviour on 3.10 unchanged.
+* Tests (laptop, RapidOCR 3.9.2): 706 passed.
+
 ## 2026-12-10 - Claude Code: focus reading (search only for the requested box), GPU before / after, service measured on the AI PC
 
 * Owner asked: search only for the requested box (no whole-shelf reading), compare with the old 20-24 GB set-up, why the GPU
@@ -151,6 +160,88 @@ Newest entry first. One entry per finished piece of work: date, who, what change
   `results/aipc_20261104/look_1208/` (`live1208.mp4`, `videos/drive_run.mp4`, `drive_images_grid_39.jpg`, run JSONs).
 * OPEN: 1 s on the shelf (1/11), the close-camera live set (4.7 s), Drive photos with 20-35 boxes (> 2 s), OCR engine
   errors on the shared card; laptop / kit adoption of `--look` is the owner's decision.
+
+## 2026-12-07 - Claude Code: resource measurement script for the AI PC and laptop (`scripts/measure_resources.py`)
+
+* What: runs the real `time_detect.py serve`, sends looks / requests, samples CPU, RAM (and private bytes on Windows),
+  NVIDIA memory (card minus baseline, own process on Linux) and utilisation, and on Windows the "GPU Process Memory" /
+  "GPU Engine" counters of the service through typeperf (Intel iGPU too), per phase. Output only in
+  `results/sesi_resources/` (bukti_* refused). Documented in `docs/TIME_BASED_DETECTION.md` section 4.
+* Tested: `tests/test_measure_resources.py` (5: fake service phases / summary, bukti refusal, nvidia-smi and typeperf
+  parsers). In this container (4 cores, no GPU, no detector file) with the real service loop and OCR, detector replaced
+  by dataset labels: RSS 230 MB idle, 340 MB peak, CPU about 85 % of 4 cores while reading, under 5 % idle; a missing
+  model ends with a clear status.
+* Open: run on the AI PC (`--ocr-cuda` and CPU) and the laptop (`intel:gpu.0`) with the real detector; the nvidia-smi
+  and typeperf paths have never run on real hardware (localized Windows counter names are matched by instance only).
+  Committed in PR #3.
+
+## 2026-12-07 - Claude Code: skim per shelf view in the time-based service (`SkimCache`, `look`)
+
+* What changed: `src/time_detect.py` gets `SkimCache` (skim text per box place, reused when IoU >= 0.6, spine print
+  NCC >= 0.9, age <= 120 s; the picked box is dropped), `TimeBasedDetector.skim_texts` / `look`, a `skim_cached` field in
+  `tick`, and a `look` event. `scripts/time_detect.py serve` keeps one cache for the whole service (`--skim-cache-s`,
+  0 = off) and accepts `{"look": "shelf.jpg"}` / `{"look": true}` lines. The skim stays ordering-only; decisions and the
+  two-source / printed-date rules are untouched (`read_target_evidence` / `box_verifier` unchanged).
+* Tested: `tests/test_time_detect.py` 18 pass (+4 cache / look tests). Full suite: 673 passed, 28 failed; the same 28
+  (`test_run_target.py`, `test_validate_box_targets.py`) fail without these changes. Service path with real RapidOCR on
+  CPU, 15 requests on dataset photos with label boxes (no YOLO file here): 15/15 same decisions as without the cache,
+  mean 4.1 s -> 2.8 s per request, median 2.4 s, 5/15 under 2 s; a `look` costs about 2.0-2.2 s. Logs in the session
+  scratch folder only.
+* Open: live RealSense test (moving camera, light changes vs the NCC 0.9 threshold), the real detector, OCR on the AI PC
+  GPU. Under 2 s for every request needs GPU OCR or fewer OCR calls per read (the second changes the evidence code:
+  owner decision). Committed in PR #3.
+
+## 2026-12-07 - Claude Code: time-based detection on real dataset photos; read planner fix
+
+* Owner asked for a real-case version of the explainer (dataset photos / videos). Ran `src/time_detect.py` with the real
+  OCR + decision code on 2 dataset photos (IMG_20260923_132238_085, _132254_538; 19-20 boxes each). The reviewed OBB
+  labels stood in for YOLO (model weights not reachable here). Photos, logs and the video stay outside the repo.
+* Found: 4 look-alike boxes (Permanent Sled Bag) with equal skim evidence -> the planner re-read #8 before trying #10,
+  so a dated request ended HOLD although #10 gives "text + printed date". Fix in `TimeBasedDetector._next`: with equal
+  skim evidence an unread box goes before a re-read. Regression test `test_untried_pointed_box_before_a_reread`
+  (fails without the fix, passes with it). No decision rule changed.
+* Result after the fix, CPU, budget 8 s: 8 requests -> 6 PICK (2.9-5.4 s, 1-3 reads of 19-20 boxes), 2 TIMEOUT
+  (angiolite: size text too small from that distance, skim missed it; a product not on the shelf). Reading all 20 boxes
+  of the same photo: 11.5 s / 13.0 s per request. Full suite: 669 passed, the same 28 failed.
+* Not tested: real YOLO, AI PC GPU, live camera, the other dataset photos. Committed in PR #3.
+
+## 2026-12-07 - Claude Code: time-based (deadline) detection, light AI PC service (`docs/TIME_BASED_DETECTION.md`)
+
+* Owner asked: time-based detection (how it works, algorithm, output format); stop reading too many photos / spines and
+  the slow loops; AI PC GPU use 20-24 GB; models opened and closed every run; explain why the architecture is heavy.
+* New `src/time_detect.py`: deadline engine (Budget, tracking with SimpleTracker, skim only NEW tracks as a mosaic =
+  one OCR call per page of 14 spines, read planner on the skim score, PICK stops reading, HOLD / TIMEOUT at the
+  deadline, JSONL events v1). Reads are never fused across frames; MATCH still only from `read_target_evidence`.
+* New `scripts/time_detect.py`: persistent service (`photo` / `serve` / `live`), detector + 2 OCR engines in one process,
+  warm-up once, `--ocr-cuda` with `gpu_mem_limit`, `kSameAsRequested`, `HEURISTIC`; sets `REQUIRED_EXPIRY`; logs to
+  `results/sesi_time/<time>/events.jsonl`, refuses `results/bukti_*`.
+* `src/box_ocr.py`: `SizeTextReader(cuda_options=None)` passthrough to the onnxruntime CUDA provider; default unchanged.
+* Tested: `tests/test_time_detect.py` (13 pass); mosaic vs per-crop OCR on 12 synthetic spines, CPU: same text 12/12,
+  1300 -> 520 ms; service smoke test with real OCR + decision code and a fake detector: one-source read -> no PICK.
+  Full suite here: 668 passed, 28 failed = the same 28 as on 3 Dec (`data/rak/inventaris.csv` not in git).
+* Not tested: AI PC GPU (2-4 GB is an estimate), YOLO inside the service, real photos / Tasks 1-3, live camera,
+  accuracy vs the final `read_all` reader. Open: AI PC A/B with `nvidia-smi`; committed in PR #3.
+
+## 2026-12-03 - Claude Code: OCR speed, level 1 (recogniser-only lines, opt-in `ocr.fast_lines`)
+
+* Owner asked: the OCR is too big / too slow for Leon's flow (175 boxes per sim photo, identity still from the sim);
+  1) change the OCR part, 2) a smaller / more effective OCR model, 3) only if still slow, a different model.
+* Measured first (RapidOCR 3.10, PP-OCRv6 small): one call on a 475 x 140 label = det 273 ms + cls 5 ms + rec 29 ms;
+  the text-DETECTION model is ~89 % of the time, and the YOLO size_label box already says where the text is.
+* `src/box_ocr.py`: `cut_lines()` (columns + lines from projection profiles, dark frame ignored) and
+  `SizeTextReader(fast_lines=True)`: recogniser only on those lines, own orientation and 180 degrees, kept only when
+  clear (same rule as the normal read: mean conf >= retry_flip_below and a word of >= 4 chars), else the normal read.
+  Crops below 40 px skip it. **Off by default**; config key `ocr.fast_lines` read by `scripts/test_webcam_box.py`
+  and `src/box_target_view.py` (no profile sets it). Decisions, thresholds and the two-source rule are unchanged.
+* Bench (`ocr_bench.py`, scratch; Drive synthetic crops 09_grasp_output, 3 spines + 3 size labels at 32-140 px,
+  blur 0.8, JPEG 80, 2 threads): same reads (98 % size, REF 40 -> 43 %), 0 confident wrong; label 140 px 83 -> 34 ms,
+  spine 140 px 164 -> 81 ms; at 32 px spines it is slower (fallback), hence the 40 px floor. INT8 dynamic quantisation
+  of det + rec: slower (82 vs 59 ms) and **1 confident wrong REF** -> rejected. PP-OCRv6 tiny det / rec not tested
+  (model download blocked here). Synthetic crops only: no real-crop or live A/B yet.
+* Tests: `tests/test_ocr_fast_lines.py` (8). Full suite here: 655 passed, 28 failed; the same 28 fail without this
+  change (`data/rak/inventaris.csv` is not in git: test_run_target.py, test_validate_box_targets.py).
+* Open: bench on real crops (laptop / AI PC, incl. `--configs base,dettiny,tiny,fasttiny`); replay A/B with
+  `ocr.fast_lines: true` before any profile turns it on (owner); not committed (owner's word).
 
 ## 2026-11-10 - Claude Code: product and brand as two crops, final runs repeated (`fqzg*`)
 
