@@ -224,7 +224,9 @@ class SizeTextReader:
         """fast_lines path: recogniser only, on cut_lines(). None = not clear, read the normal way."""
         from rapidocr.ch_ppocr_rec import TextRecInput
         img0 = cv2.rotate(crop, cv2.ROTATE_90_COUNTERCLOCKWISE) if crop.shape[0] > 1.5 * crop.shape[1] else crop
-        rec = self._engine._load_rec_model()
+        # RapidOCR 3.10 loads the recogniser lazily (_load_rec_model); 3.9.2 (laptop, AI PC, kit) builds it as text_rec
+        eng = self._engine
+        rec = eng._load_rec_model() if hasattr(eng, "_load_rec_model") else eng.text_rec
         for flipped, img in ((False, img0), (True, cv2.rotate(img0, cv2.ROTATE_180))):
             lines = cut_lines(img)
             if not lines:

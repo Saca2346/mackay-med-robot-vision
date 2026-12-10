@@ -2,6 +2,15 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-11 - Claude Code: PR #3 merged with main; fast_lines on RapidOCR 3.9.2
+
+* Owner asked to resolve PR #3's conflict and merge it. Conflict only in this file: both sides kept, newest first
+  (8-10 Dec from main / PR #4, then 3-7 Dec from PR #3).
+* `src/box_ocr.py` `_read_lines` (opt-in `ocr.fast_lines`): RapidOCR 3.10 loads the recogniser lazily
+  (`_load_rec_model`), 3.9.2 (laptop, AI PC, kit) builds it as `text_rec`; now uses whichever exists. Before the fix
+  `tests/test_ocr_fast_lines.py` failed 3 times on 3.9.2 (AttributeError); behaviour on 3.10 unchanged.
+* Tests (laptop, RapidOCR 3.9.2): 706 passed.
+
 ## 2026-12-10 - Claude Code: focus reading (search only for the requested box), GPU before / after, service measured on the AI PC
 
 * Owner asked: search only for the requested box (no whole-shelf reading), compare with the old 20-24 GB set-up, why the GPU
