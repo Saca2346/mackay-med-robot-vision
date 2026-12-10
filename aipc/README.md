@@ -53,6 +53,12 @@ untouched). Photos, recordings, models and inventory files stay on the lab serve
 | `det_tasks.sh` | The YOLOv8 / YOLO12 candidates on the task photos, like `task_eval.sh`. |
 | `final_quiet.sh`, `chain_1107.sh` | Final run of 7 Nov on a quiet GPU (gate: utilisation < 30% for 1 min, load logged): Tasks 1-3, recordings, Drive, demo pictures. |
 
+**Final reader from 8 Dec (owner): the flags of job 103 (10 Nov) + `--look 1` + `--procs 12`**, one source in
+`tasks/final_1208.py` (`FINAL_FLAGS`) and `tasks/final_1208.sh` (`bash final_1208.sh TAG REPEATS "time task3 live drive"`,
+each run measured with `measure_1208.py`). `--look 1` skims the shelf view ahead of the request (order only; see
+`docs/HANDOFF.md` 8 Dec); 12 OCR processes keep every time target with about 11 GiB GPU and 20 GiB RAM instead of
+20 / 35 GiB with 24. Results and the three repeats: `docs/HANDOFF.md`, 8 Dec.
+
 Final reader (5 Nov; refiner 6 Nov; 1280 drawing 7 Nov): `aipc_main.py time|task3 ... --imgsz 544x960 --workers 27 --procs 24
 --cls-cpu 1 --proc-threads 1 --order skim --snap 1 --refine 1 --refine-device cuda --draw-imgsz 1280 --variants 1 --lazy 1
 --ordered-prefetch 1 --priority 1` (Task 3 with `--procs 20`: 24 processes ran out of the shared card's memory). Quiet GPU,

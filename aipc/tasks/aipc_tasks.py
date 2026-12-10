@@ -54,7 +54,7 @@ opts, args, it = {"--det": "", "--imgsz": "960", "--workers": "8", "--tag": "", 
                   "--algo": "HEURISTIC", "--prefetch": "0", "--ocr-workers": "16", "--order": "index", "--procs": "0",
                   "--proc-device": "cuda", "--proc-threads": "2", "--cls-cpu": "0", "--skim-procs": "0", "--variants": "0", "--claude-slots": "0",
                   "--snap": "0", "--refine": "0", "--refine-device": "cpu", "--draw-imgsz": "0", "--lazy": "0", "--barcode": "0",
-                  "--ordered-prefetch": "0", "--eager-hits": "2", "--priority": "0", "--views": "", "--split-sizes": "0", "--spine-size": "0", "--refine-webcam": "1", "--alt-views": "0", "--skim-name": "0", "--drive-outlines": "0", "--alt-lazy": "0", "--webcam-ends": "0", "--par-variants": "0", "--pick-crops": "0"}, [], iter(sys.argv[1:])
+                  "--ordered-prefetch": "0", "--eager-hits": "2", "--priority": "0", "--views": "", "--split-sizes": "0", "--spine-size": "0", "--refine-webcam": "1", "--alt-views": "0", "--skim-name": "0", "--drive-outlines": "0", "--alt-lazy": "0", "--webcam-ends": "0", "--par-variants": "0", "--pick-crops": "0", "--look": "0", "--stop-at-pick": "0", "--top-k": "0", "--second-reader": "", "--ref-order": "0", "--focus": "-1", "--text-identity": "0"}, [], iter(sys.argv[1:])
 for a in it:
     if a in opts:
         opts[a] = next(it)
@@ -139,6 +139,30 @@ if PROCS:
     PPOOL = ProcessPoolExecutor(PROCS, mp_context=mp.get_context("spawn"), initializer=ocr_worker.init,
                                 initargs=(C, opts["--proc-device"], int(opts["--proc-threads"]), opts["--cls-cpu"] == "1"))
     list(PPOOL.map(ocr_worker.run, [np.full((48, 200, 3), 255, np.uint8)] * PROCS * 3))         # start + warm up
+# 10 Dec 2026, owner's written decision (Saca): barcode stays off; small print (LOT / REF / GTIN) need not be read; a box
+# may be identified by its main print - product name + its size detail (+ the printed date when the request has one) -
+# when that combination is UNIQUE on the shelf (no other box shows the same product and size, even same brand / product).
+# --text-identity 1 (opt-in): a CANDIDATE whose only source is that full text read (product + diameter + length all read,
+# no partial text, no hint, nothing contradicting, the requested date read when there is one) becomes MATCH when the shelf
+# skim shows no OTHER box with the requested name and both size numbers, and no other box of this request reached the
+# same text-only state. Products without a size (Sled Bag) keep their own rule (name + printed date, 24 Oct).
+TEXT_ID = opts["--text-identity"] == "1"
+TEXT_TAG = "[text-id] "
+_TEXTCTX = {}
+FOCUS = int(opts["--focus"])                 # 10 Dec (owner): read only the boxes the skim points at + FOCUS others (-1 = off)
+TOPK = int(opts["--top-k"])                  # 9 Dec: read the K boxes the skim ranks first, then the rest (read_all)
+_ENG = threading.local()                     # 9 Dec: .medium = this thread's OCR calls go to the second reader (MPOOL)
+MPOOL = None
+if opts["--second-reader"] and PROCS:        # 9 Dec: --second-reader p6m: its own OCR processes (SECOND_PROCS, default 2)
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+
+    import ocr_worker
+    _np2 = int(os.environ.get("SECOND_PROCS", "2"))
+    MPOOL = ProcessPoolExecutor(_np2, mp_context=mp.get_context("spawn"), initializer=ocr_worker.init,
+                                initargs=(C, opts["--proc-device"], int(opts["--proc-threads"]), opts["--cls-cpu"] == "1",
+                                          opts["--second-reader"]))
+    list(MPOOL.map(ocr_worker.run, [np.full((48, 200, 3), 255, np.uint8)] * _np2 * 3))
 SKIMPOOL = None
 if int(opts["--skim-procs"]):                 # the order-only skim on CPU processes, away from the GPU queue
     import multiprocessing as mp
@@ -197,6 +221,8 @@ _prio = threading.local()          # priority class of the prefetch this thread 
 
 def _submit(img, use_cls, prio=0):
     """Future of the tokens of one OCR call (process pool, or the thread pool's own engines)."""
+    if MPOOL is not None and getattr(_ENG, "medium", False):
+        return MPOOL.submit(ocr_worker.run, img, use_cls)
     if DISPATCH:
         return DISPATCH.submit(img, use_cls, prio)
     if PPOOL:
@@ -210,7 +236,7 @@ def _key(img, use_cls):
 
 
 def _cached_run(self, img, use_cls=True, count=True):
-    k = _key(img, use_cls)
+    k = (("p6m",) if getattr(_ENG, "medium", False) else ()) + _key(img, use_cls)   # 2nd reader: its own cache entries
     with _LOCK:
         f = _CACHE.get(k)
         if f is None:
@@ -226,6 +252,32 @@ def _cached_run(self, img, use_cls=True, count=True):
 
 if PREFETCH:
     SizeTextReader._run = _cached_run
+
+# 8 Dec: FAST_LINES=1 (experiment, PR #3 fast_lines on the AI PC): a size-label read first tries the recogniser alone on
+# lines cut by projection profiles, in the OCR processes (ocr_worker.run_fast); a clear read (the same rule as read():
+# mean confidence >= retry_flip_below, a word of >= 4 characters) is used, anything else is read the normal way.
+# Crops under 40 px skip it (PR #3: slower there). Results cached per request like the other OCR calls.
+FAST_LINES = os.environ.get("FAST_LINES") == "1" and PPOOL is not None
+if FAST_LINES:
+    from src.box_ocr import OcrResult, OcrToken as _Tok  # noqa: E402
+    _orig_read = SizeTextReader.read
+
+    def _fast_read(self, crop):
+        if crop is not None and crop.size and min(crop.shape[:2]) >= 40:
+            k = ("fast",) + _key(crop, False)
+            with _LOCK:
+                f = _CACHE.get(k)
+                if f is None:
+                    f = _CACHE[k] = PPOOL.submit(ocr_worker.run_fast, crop, self.retry_flip_below)
+                    STATS["fast_calls"] += 1
+            r = f.result()
+            if r is not None:
+                STATS["fast_used"] += 1
+                return OcrResult(tokens=[_Tok(t, c, np.asarray(p, np.float32)) for t, c, p in r[0]], flipped=r[1])
+            STATS["fast_fallback"] += 1
+        return _orig_read(self, crop)
+
+    SizeTextReader.read = _fast_read
 
 # --pick-crops 1 (8 Nov, owner): the brand, detail and barcode of the PICKed box are cut after its MATCH, inside the PICK
 # time (pick_parts.py). Brand and detail come from the OCR inputs and tokens of the outline that gave the MATCH, recorded
@@ -392,6 +444,33 @@ def _variants(frame, g):
     return out
 
 
+def _text_tag(ev, d, reason, req):
+    """--text-identity 1: mark a read whose ONLY agreeing source is the full text (product + diameter + length, each read
+    as a value, not a hint), with nothing contradicting, and the printed date read when the request has a date."""
+    if not TEXT_ID or str(d) != "candidate" or not str(reason).startswith("only text matches"):
+        return reason
+    t = getattr(ev, "text", None)
+    if t is None or req.diameter is None or not (t.product_ok and t.product == req.product and t.diameter_ok and t.length_ok):
+        return reason
+    from src.box_verifier import _same
+    if not (_same(t.diameter, req.diameter) and _same(t.length, req.length)):
+        return reason
+    if req.expiry is not None and req.expiry not in (getattr(ev, "dates", ()) or ()):
+        return reason
+    return TEXT_TAG + reason
+
+
+def _text_unique(i, done):
+    """The requested product + size is unique on this shelf: no OTHER box's skim shows the requested name and both size
+    numbers, and no other box of this request reached the same text-only state."""
+    hits, names = _TEXTCTX.get("hits"), _TEXTCTX.get("names")
+    if hits is None or names is None:
+        return False                                   # no skim of the shelf: uniqueness cannot be shown
+    if any(j != i and names[j] and hits[j] >= 2 for j in range(len(hits))):
+        return False
+    return not any(j != i and str(r).startswith(TEXT_TAG) for j, _, _, r in done)
+
+
 def full(crops, req, par=False, keep=None):
     """crops = one prepare_crops result, or a list of them (outline variants). Variants: MATCH only if one variant
     reaches MATCH and no variant reads a conflicting identity (ignored / expired); then 'needs_confirmation'.
@@ -405,7 +484,7 @@ def full(crops, req, par=False, keep=None):
             _rec_start(keep)
             ev, d, reason, *_ = read_target_evidence(*many[k], reader(), cfg, req, catalog, attempt=3,
                                                     identity_verified=True)
-            return d, reason, _rec_stop(keep)
+            return d, _text_tag(ev, d, reason, req), _rec_stop(keep)
         for k in range(1, n0):                          # the outline crops made here, one thread (Outlines is lazy)
             many[k]
         if PREFETCH:
@@ -436,11 +515,11 @@ def full(crops, req, par=False, keep=None):
                 prefetch(many[n0:], 1)
         _rec_start(keep)
         ev, d, reason, *_ = read_target_evidence(*many[k], reader(), cfg, req, catalog, attempt=3, identity_verified=True)
-        res.append((d, reason))
+        res.append((d, _text_tag(ev, d, reason, req)))
         recs.append(_rec_stop(keep))
     if len(res) == 1:
-        if keep is not None and res[0][0] == MATCH:
-            keep["seen"] = recs[0]
+        if keep is not None and (res[0][0] == MATCH or str(res[0][1]).startswith(TEXT_TAG)):
+            keep["seen"] = recs[0]           # 10 Dec: a text-rule PICK needs its own OCR record for the crops too
         return res[0]
     ds = [d for d, _ in res]
     if MATCH in ds:
@@ -450,6 +529,8 @@ def full(crops, req, par=False, keep=None):
         if keep is not None:
             keep["seen"] = recs[j]
         return res[j]
+    if keep is not None and str(res[0][1]).startswith(TEXT_TAG):
+        keep["seen"] = recs[0]
     return res[0]
 
 
@@ -469,9 +550,21 @@ def score(name):
             for size in sizes:
                 jobs[POOL.submit(full, crops, Request(product, *size))] = (i, keys[i], size)
     cells, pairs = Counter(), []
-    for f in as_completed(jobs):
-        i, key, size = jobs[f]
-        d, reason = f.result()
+    results = [(jobs[f], f.result()) for f in as_completed(jobs)]
+    if TEXT_ID:            # --text-identity 1: the same uniqueness test as _text_unique, per requested size on this photo
+        skims = list(POOL.map(lambda g: skim_text((prepare_crops(frame, g, cfg))[1]), groups))
+        up = {}
+        for size in sizes:
+            rq = Request(product, *size)
+            hit = [hits_of(t, rq) + ref_hits(t, rq) for t in skims]
+            nam = [name_hit(t, rq) for t in skims]
+            tagged = [i for (i, _, sz), (d, r) in results if sz == size and str(d) == "candidate" and str(r).startswith(TEXT_TAG)]
+            for i in tagged:
+                if len(tagged) == 1 and not any(j != i and nam[j] and hit[j] >= 2 for j in range(len(groups))):
+                    up[(i, size)] = True
+        results = [((i, key, sz), (MATCH, "text: product + size, unique on this photo (owner 10 Dec) | " + r[len(TEXT_TAG):])
+                    if up.get((i, sz)) else (d, r)) for (i, key, sz), (d, r) in results]
+    for (i, key, size), (d, reason) in results:
         pos = truth[key] == (product, *size)
         cell = ("TP" if d == MATCH else "FN") if pos else ("FP" if d == MATCH else "TN")
         cells[cell] += 1
@@ -480,7 +573,7 @@ def score(name):
     missed = sorted(set(truth) - set(keys))
     res = {"set": name, "detector": weights, "imgsz": opts["--imgsz"], "boxes_detected": len(groups),
            "boxes_scored": len({p["key"] for p in pairs}), "truth_boxes": len(truth),
-           "ocr_variant": OCR_VARIANT, "views": opts["--views"], "alt_views": ALT_VIEWS, "skim_name": SKIM_NAME, "alt_lazy": ALT_LAZY, "par_variants": PAR_VARIANTS,
+           "ocr_variant": OCR_VARIANT, "text_identity": TEXT_ID, "views": opts["--views"], "alt_views": ALT_VIEWS, "skim_name": SKIM_NAME, "alt_lazy": ALT_LAZY, "par_variants": PAR_VARIANTS,
            "truth_boxes_not_detected": missed, "detected_without_truth": sum(k is None for k in keys),
            "pairs": len(pairs), "cells": dict(cells)}
     json.dump({"summary": res, "pairs": sorted(pairs, key=lambda p: (p["box"], p["asked"]))},
@@ -555,7 +648,81 @@ def skim_both(crops, req):
     boxes showing the product name go first, then by numbers (Task 3: the Accuforce boxes' sizes are small on a dark
     band and the 640 px skim missed them, so they were read 19th of 20)."""
     text = skim_text(crops[1])
-    return hits_of(text, req), name_hit(text, req)
+    return hits_of(text, req) + ref_hits(text, req), name_hit(text, req)
+
+
+REF_ORDER = opts["--ref-order"] == "1"
+
+
+def ref_hits(text, req):
+    """9 Dec, --ref-order 1, order only (never evidence): a REF in the skim text whose catalogue size is the requested one
+    (src/box_ref.parse_refs) counts as both numbers, so that box is read first (Leo's Angiolite photo: the target was 17th
+    of 24 because the skim showed one number on most boxes, while its REF SCCDSR...0400049 names 4 x 49)."""
+    if not REF_ORDER or req.diameter is None or req.length is None:
+        return 0
+    from src.box_ref import parse_refs
+    for r in parse_refs(text):
+        if r.diameter == req.diameter and r.length == req.length and (not req.product or not r.product
+                                                                       or r.product == req.product):
+            return 2
+    return 0
+
+
+# 8 Dec: --look 1, the skim done ahead (the cloud session's v4 / SkimCache, here in the AI PC reader). The skim only orders
+# the reads and is never evidence. look() skims every box of a shelf view once BEFORE the request (while the robot positions
+# itself) and keeps each box's skim text with its place and its look. A box of the request's own frame reuses that text
+# when it is at the same place (IoU >= LOOK_IOU) and looks the same (NCC >= LOOK_NCC on a 16 x 128 grey print); any other
+# box is skimmed at request time as before. Every decision still comes from the full reads of the request's own frame.
+LOOK_ON = opts["--look"] == "1"
+STOP_AT_PICK = opts["--stop-at-pick"] == "1"   # 8 Dec: off for the scored runs (every green box is counted there)
+LOOK_IOU, LOOK_NCC = 0.6, 0.9
+LOOK = []                                   # [(poly, print, skim text)] of the last look
+LOOK_STATS = Counter()
+
+
+def _print(box_crop):
+    """16 x 128 zero-mean unit grey print of a spine crop, long axis horizontal (the look check, not evidence)."""
+    g = cv2.cvtColor(box_crop, cv2.COLOR_BGR2GRAY) if box_crop.ndim == 3 else box_crop
+    if g.shape[0] > g.shape[1]:
+        g = cv2.rotate(g, cv2.ROTATE_90_CLOCKWISE)
+    f = cv2.resize(g, (128, 16), interpolation=cv2.INTER_AREA).astype(np.float32)
+    f -= f.mean()
+    n = float(np.linalg.norm(f))
+    return f / n if n > 0 else f
+
+
+def _poly_iou(a, b):
+    a, b = cv2.convexHull(np.float32(a)), cv2.convexHull(np.float32(b))
+    inter, _ = cv2.intersectConvexConvex(a, b)
+    union = cv2.contourArea(a) + cv2.contourArea(b) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def look(frame):
+    """Skim every box of a shelf view ahead of the requests (kept in LOOK). -> {"look_s", "boxes"} (not in a PICK time)."""
+    t = time.perf_counter()
+    LOOK.clear()
+    groups = boxes(frame)
+    crops = [variant_crops(frame, g) if len(VARIANTS) > 1 else prepare_crops(frame, g, cfg) for g in groups]
+    first = [c[0] if isinstance(c, list) else c for c in crops]
+    texts = list(POOL.map(lambda c: skim_text(c[1]), first))
+    for g, c, text in zip(groups, first, texts):
+        if c[1] is not None:
+            LOOK.append((np.asarray(g.box.poly, np.float32), _print(c[1]), text))
+    _CACHE.clear()                          # nothing of the look's OCR carries over into a request's reads
+    return {"look_s": round(time.perf_counter() - t, 3), "boxes": len(groups)}
+
+
+def skim_both_looked(g, crops, req):
+    """skim_both, with the look's text for a box at the same place that looks the same."""
+    if LOOK and crops[1] is not None:
+        p, f = np.asarray(g.box.poly, np.float32), _print(crops[1])
+        best = max(LOOK, key=lambda e: _poly_iou(p, e[0]))
+        if _poly_iou(p, best[0]) >= LOOK_IOU and float((f * best[1]).sum()) >= LOOK_NCC:
+            LOOK_STATS["hit"] += 1
+            return hits_of(best[2], req) + ref_hits(best[2], req), name_hit(best[2], req)
+        LOOK_STATS["miss"] += 1
+    return skim_both(crops, req)
 
 
 def read_all(frame, groups, req, t0):
@@ -563,6 +730,7 @@ def read_all(frame, groups, req, t0):
     --order skim: boxes whose one-pass skim shows more requested numbers go first (order only). -> pick, done, t_skim"""
     SNAPPED.clear()
     STAGE.clear()
+    _TEXTCTX.clear()
     KEPT.clear()
     PARTS.clear()
     t_c = time.perf_counter()
@@ -571,7 +739,12 @@ def read_all(frame, groups, req, t0):
     order, t_skim, hits = list(range(len(groups))), None, [0] * len(groups)
     names = [0] * len(groups)
     if SKIM_NAME and opts["--order"] == "skim":
-        both = list(POOL.map(lambda c: skim_both(c[0] if isinstance(c, list) else c, req), crops))
+        n0 = dict(LOOK_STATS)
+        both = list(POOL.map(lambda i: skim_both_looked(groups[i], crops[i][0] if isinstance(crops[i], list)
+                                                        else crops[i], req), range(len(groups))))
+        if LOOK:
+            STAGE["look_hit"] = LOOK_STATS["hit"] - n0.get("hit", 0)
+            STAGE["look_miss"] = LOOK_STATS["miss"] - n0.get("miss", 0)
         hits = [h for h, _ in both]
         few = sum(n for _, n in both) <= max(3, len(groups) // 4)  # the name picks out a few boxes (not Task 2's 27
         if few:                                                    # Chroma): they go first and their 4 outlines are
@@ -580,6 +753,7 @@ def read_all(frame, groups, req, t0):
         t_skim = time.perf_counter() - t0
         STAGE["skim_s"], STAGE["order"] = round(t_skim, 4), order[:]            # diagnosis only (8 Nov)
         STAGE["name_seen"], STAGE["hits"] = [n for _, n in both], hits[:]
+        _TEXTCTX.update(hits=hits[:], names=[n for _, n in both])
     elif opts["--order"] in ("skim", "label") and req.diameter is not None:
         fn = label_hits if opts["--order"] == "label" else (lambda c, r: quick_hits(c[1], r))
         hits = list(POOL.map(lambda c: fn(c[0] if isinstance(c, list) else c, req), crops))
@@ -593,9 +767,20 @@ def read_all(frame, groups, req, t0):
             return c[0]
         return c[:len(VARIANTS)] if ALT_LAZY else c
 
-    if PREFETCH and ORDERED:         # --ordered-prefetch 1: every box's calls queued from here in skim order, so the
-        for i in order:              # likely box is first in the OCR queue (with one prefetch per worker thread the 27
-            prefetch(first_calls(i))  # threads race and the order is lost on a loaded server; 4 Nov, night)
+    # 9 Dec (owner): --top-k K reads the K boxes the skim ranks first, and the others only after them (they no longer
+    # compete for the GPU with the likely box: on Leo's one-product photos the target was 1st-4th in the order but 19-33
+    # other reads ended before it). Order only: every box is still read (unless --stop-at-pick), same inputs, same rule.
+    # 10 Dec (owner): --focus K: search for the requested box only. Boxes whose skim showed the requested name or a
+    # requested number (or a REF naming the requested size) are read; of the others at most K (best skim rank first),
+    # once each. The rest of the shelf is never read: no PICK there -> "none" (same rule: a PICK still needs one read
+    # with two sources; the skim only chooses WHICH boxes are read, never the decision).
+    if FOCUS >= 0:
+        pointed = [i for i in order if hits[i] or names[i]]
+        others = [i for i in order if not (hits[i] or names[i])][:FOCUS]
+        STAGE["focus_read"], STAGE["focus_skipped"] = len(pointed) + len(others), len(order) - len(pointed) - len(others)
+        order = pointed + others
+        STAGE["focus_list"] = order[:]                                          # logged only (process videos)
+    batches = [order[:TOPK], order[TOPK:]] if TOPK and len(order) > TOPK else [order]
 
     def one(i):
         if PREFETCH and not ORDERED:  # this box's OCR calls all at once, when its read starts (--workers boxes at a time)
@@ -606,10 +791,54 @@ def read_all(frame, groups, req, t0):
             KEPT[i] = keep
         return d
 
-    futs = {POOL.submit(one, i): i for i in order}
     pick, done = None, []
+    for b, batch in enumerate(batches):
+        if pick is not None and STOP_AT_PICK:
+            STAGE["stopped_at_pick"] = STAGE.get("stopped_at_pick", 0) + len(batch)
+            break
+        if b:
+            STAGE["top_k_rest_at"] = round(time.perf_counter() - t0, 4)
+        if PREFETCH and ORDERED:     # --ordered-prefetch 1: the batch's calls queued in skim order, so the likely box is
+            for i in batch:          # first in the OCR queue (one prefetch per thread lost the order; 4 Nov, night)
+                prefetch(first_calls(i))
+        futs = {POOL.submit(one, i): i for i in batch}
+        pick = _collect(futs, done, pick, frame, groups, req, t0)
+    # 9 Dec: --second-reader p6m: no PICK after every box was read: the boxes left with ONE source are read once more with
+    # the PP-OCRv6 medium engine (own processes; 0 wrong REF on the 229 crops, found K13 / K18 of Task 3). The same rule
+    # decides; a MATCH there is the PICK. Only when the first reader verified nothing, so a PICK of it never changes.
+    if pick is None and MPOOL is not None and not (STOP_AT_PICK and pick):
+        one_src = [i for i, d, _, _ in done if str(d) in ("needs_confirmation", "candidate")]
+        STAGE["second_reader_boxes"] = len(one_src)
+        if one_src:
+            STAGE["second_reader_at"] = round(time.perf_counter() - t0, 4)
+
+            def two(i):
+                _ENG.medium = True
+                try:
+                    keep = {} if PICK_CROPS else None
+                    d = full(crops[i], req, par=False, keep=keep)
+                    if keep:
+                        KEPT[i] = keep
+                    return d
+                finally:
+                    _ENG.medium = False
+            futs = {POOL.submit(two, i): i for i in one_src}
+            n0 = len(done)
+            pick = _collect(futs, done, pick, frame, groups, req, t0)
+            for j in range(n0, len(done)):           # mark the second reader's results in the log
+                i, d, t, why = done[j]
+                done[j] = (i, d, t, f"[2nd reader p6m] {why}")
+    return pick, done, t_skim
+
+
+def _collect(futs, done, pick, frame, groups, req, t0):
+    """The box reads of one batch as they end -> the PICK (first MATCH) and the PICK's outline and crops."""
     for f in as_completed(futs):
         d, reason = f.result()
+        if TEXT_ID and str(reason).startswith(TEXT_TAG):
+            if str(d) == "candidate" and _text_unique(futs[f], done):
+                d, reason = MATCH, "text: product + size, unique on this shelf (owner 10 Dec) | " + reason[len(TEXT_TAG):]
+                STAGE["text_identity"] = STAGE.get("text_identity", 0) + 1
         done.append((futs[f], d, time.perf_counter() - t0, reason))
         if d == MATCH and pick is None:
             i = futs[f]
@@ -628,7 +857,12 @@ def read_all(frame, groups, req, t0):
                 STAGE["crops_s"] = time.perf_counter() - t_p          # from the MATCH, beside the outline
                 STAGE["crops_after_outline_s"] = time.perf_counter() - t_w   # what the crops add after the outline
             pick = (futs[f], time.perf_counter() - t0)
-    return pick, done, t_skim
+            if STOP_AT_PICK:   # 8 Dec (owner, demo / production): box reads not started yet are dropped after the
+                for g in futs:  # PICK; the PICK is the same first MATCH, but other greens are no longer searched for
+                    g.cancel()
+                STAGE["stopped_at_pick"] = STAGE.get("stopped_at_pick", 0) + sum(1 for g in futs if g.cancelled())
+                break
+    return pick
 
 
 sys.path.insert(0, os.path.join(os.path.dirname(H), "det"))
@@ -729,7 +963,11 @@ def save_parts(key, pick):
     """--pick-crops 1, after the clock: the PICK's crops written to out/<tag>/crops/<key>/ -> {"crops": info} or {}."""
     if not (PICK_CROPS and pick and pick[0] in PARTS):
         return {}
-    info = pick_parts.save(os.path.join(OUT, "crops", key), PARTS[pick[0]], reader())
+    d = os.path.join(OUT, "crops", key)
+    if os.path.isdir(d):                    # 10 Dec: never show files of an earlier run under the same key
+        import shutil
+        shutil.rmtree(d)
+    info = pick_parts.save(d, PARTS[pick[0]], reader())
     return {"crops": dict(info, dir=f"crops/{key}")}
 
 
@@ -745,13 +983,14 @@ def outlines(groups, pick):
 
 
 def timing(name):
+    looked = look(cv2.imread(SETS[name][0])) if LOOK_ON else None   # photo task: the look is the same photo
     request_once(name)                                     # warm-up (first call builds GPU kernels)
     runs = [request_once(name, f"{name}_run{k + 1}") for k in range(int(opts["--runs"]))]
     picks = [r["pick"][1] for r in runs if r["pick"]]
     res = {"set": name, "request": SETS[name][1], "detector": weights, "imgsz": opts["--imgsz"], "workers": WORKERS,
            "prefetch": PREFETCH, "order": opts["--order"], "ocr_workers": opts["--ocr-workers"], "procs": PROCS, "proc_device": opts["--proc-device"],
            "proc_threads": opts["--proc-threads"], "cls_cpu": opts["--cls-cpu"], "skim_procs": opts["--skim-procs"], "variants": len(VARIANTS), "views": opts["--views"], "alt_views": ALT_VIEWS, "skim_name": SKIM_NAME, "alt_lazy": ALT_LAZY, "par_variants": PAR_VARIANTS, "pick_crops": PICK_CROPS, "lazy": LAZY, "snap": opts["--snap"], "refine": opts["--refine"], "refine_device": opts["--refine-device"], "draw_imgsz": opts["--draw-imgsz"], "barcode": opts["--barcode"], "ordered_prefetch": ORDERED, "eager_hits": EAGER_HITS, "priority": DISPATCH is not None,
-           "cache": dict(STATS), "ocr_variant": OCR_VARIANT,
+           "cache": dict(STATS), "ocr_variant": OCR_VARIANT, "look": looked, "look_stats": dict(LOOK_STATS),
            "runs": len(runs), "picked_box": [r["pick"][0] if r["pick"] else None for r in runs],
            "matches_each_run": [r["matches"] for r in runs],
            "pick_s_median": round(statistics.median(picks), 3) if picks else None,
@@ -820,6 +1059,10 @@ def task3(_name=None):
     WEBCAM_FRAME = True
     rows, cells = [], Counter()
     reqs = task3_requests()
+    looked = None
+    if LOOK_ON:          # --look 1: one look at the shelf before the requests, on a still of another take (the first
+        lk = next(r for r in reqs if not r["target"])          # absent-product take), so no request reads its own frame
+        looked = dict(look(cv2.imread(lk["photo"])), frame=lk["id"])
     for k, r in enumerate([reqs[0]] + reqs):                   # the first request once more as warm-up, not counted
         req = parse_request(r["request"])
         _CACHE.clear()
@@ -866,6 +1109,7 @@ def task3(_name=None):
            "green_by_elimination": sum(1 for x in live if x["target"] in UNKNOWN and "U" in x["green_boxes"]),
            "absent_any_green": sum(1 for x in rows if not x["target"] and x["green_boxes"]),
            "photos_not_20_boxes": [x["id"] for x in rows if x["boxes"] != 20], "unknown_positions": UNKNOWN,
+           "look": looked, "look_stats": dict(LOOK_STATS), "cache": dict(STATS),
            "pick_s_median": round(statistics.median(green_t), 3) if green_t else None,
            "pick_s_max": max(green_t) if green_t else None,
            "pick_within_1s": sum(t <= 1 for t in green_t), "pick_within_2s": sum(t <= 2 for t in green_t),
@@ -886,6 +1130,10 @@ def live(setdir):
     order = s["order_left_to_right"]
     rows, cells, mismatch = [], Counter(), []
     reqs = s["requests"]
+    looked = None
+    if LOOK_ON:          # --look 1: one look at the shelf before the requests: the first still of the set's first take
+        f0 = (reqs[0].get("photos") or [reqs[0]["photo"]])[0]
+        looked = dict(look(cv2.imread(os.path.join(setdir, f0))), frame=f0)
     for k, r in enumerate([reqs[0]] + reqs):                   # the first request once more as warm-up
         req = parse_request(r["request"])
         _CACHE.clear()
@@ -930,7 +1178,7 @@ def live(setdir):
            "refine": opts["--refine"], "webcam_ends": opts["--webcam-ends"], "requests": len(rows), "slots": len(order), "green_right_box": len(green_t),
            "wrong_box_green": sum(1 for x in rows for b in x["green_boxes"] if b not in (x["target"], "?")),
            "green_count_mismatch_photo": sum(1 for x in rows for b in x["green_boxes"] if b == "?"),
-           "count_mismatch": mismatch,
+           "count_mismatch": mismatch, "look": looked, "look_stats": dict(LOOK_STATS),
            "pick_s_median": round(statistics.median(green_t), 3) if green_t else None,
            "pick_s_max": max(green_t) if green_t else None,
            "pick_within_1s": sum(t <= 1 for t in green_t), "pick_within_2s": sum(t <= 2 for t in green_t),
@@ -1030,6 +1278,7 @@ def drive(photo_dir):
             i0, ident = chosen
             text = f"{ident[0]} {ident[1]:g} x {ident[2]:g}"
             req = parse_request(text)
+            looked = look(frame) if LOOK_ON else None    # --look 1, photo task: the look is the same photo
             _CACHE.clear()
             SNAPPED.clear()
             t0 = time.perf_counter()
@@ -1042,7 +1291,8 @@ def drive(photo_dir):
             row["chosen"] = {"box": i0, "request": text, "pick_box": pick[0] if pick else None,
                              "pick_s": round(pick[1], 3) if pick else None, "greens": greens, "all_read_s": round(t_all, 3),
                              "detect_s": round(t_det, 3), "events": [[i, d, round(t, 4)] for i, d, t, _ in done],
-                             "stages": dict(STAGE), **outlines(groups2, pick), **save_parts(f"drive_{stem}", pick)}
+                             "stages": dict(STAGE), "look": looked, **outlines(groups2, pick),
+                             **save_parts(f"drive_{stem}", pick)}
             if pick:
                 poly = SNAPPED.get(pick[0], groups2[pick[0]].box.poly)
                 cv2.polylines(vis, [np.rint(poly).astype(np.int32)], True, (60, 200, 0), tk, cv2.LINE_AA)
