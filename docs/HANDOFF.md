@@ -2,6 +2,77 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-13 - Claude Code: rescue read (`--rescue 1`), focus expand, date gate in the AI PC reader; midterm deck
+
+* Owner (13 Dec): tests still above 2 s at times; targets < 2 s and recall > 95 %; key results + videos for the 16 Dec meeting.
+* Cause of the Task 3 misses found on the real stills: K09 / K12 / K13 / K18 / K19 sizes are printed large but white on black
+  blocks across a long narrow spine; one OCR pass of the spine (or its 5:1 tiles at 1.5x) returns nothing there. K18's REF
+  and date are readable in 4:1 tiles; K08 / K18 dates are about 8 px tall.
+* `aipc/tasks/rescue_read.py` (new) + `aipc_tasks.py --rescue 1` (opt-in): a box left with one source or none is read once more
+  (across bands 1.6x its width at 3x, as is and inverted; along tiles 4:1 at 1.5x / 2.5x, as is and inverted), merged with
+  its normal read (a field read in both with different values = not read; a size counts only when one value is read over
+  all bands) and decided by the same `redecide` two-source rule (+ `--text-identity 1` when on). With `--look 1` the look
+  also runs it on every box and adds what it saw to the skim text (order only). `--expand 1`: with `--focus`, no PICK in the
+  focused boxes -> the skipped boxes are read after all.
+* Safety gap fixed: the AI PC reader applied AGENTS.md rule 2 (dated request -> printed date read before PICK) only inside the
+  text rule; `_date_gate` now turns any MATCH without the requested printed date into needs_confirmation (every mode).
+* Measured on the AI PC, accuracy only (`rescue_1213.sh`, `out/rc_*`, `out/rs_*`): the shared GPU was full (another user's
+  job held 20.8 of 24 GB for 5+ h), so OCR ran in 24 CPU processes; Task 3 without rescue on CPU = the same 14 boxes as on
+  the GPU. Text rule -> + rescue: Task 3 14 -> 16 / 20 (K09, K19), webcam 20-box set 16 -> 18, Tasks 1-2 and the other two
+  webcam sets unchanged; all 2,274 pairs TP 82 -> 86, FP 0 -> 0 (recall 82 -> 86 %). Laptop check of the rescue read alone:
+  0 wrong on 6 Task 3 stills x 20 boxes x 41 requests (4,920 pairs). Still without PICK on Task 3: K12 (4.00 missed on its own
+  still), K13 / K18 (name "Ultimaster Nagomi" not read; REF + size + date read), K08 (size missed on its own still).
+* GPU timing queued (`gpu_wait_1213.sh`, starts when >= 13 GB free -> 12 processes, else >= 7 GB -> 6): Task 3 base / rescue
+  / rescue + focus 2 + expand / rescue + focus 2, Tasks 1-2 timing, and process videos `task3_slow_rescue*.mp4`.
+* Deck `hasil_20261213/Vision_Midterm_KR_20261216/` (10 slides: A1-2 steps 4 / 6 / 7 / 9, key results, confusion matrix,
+  real case + rescue crops, speed / GPU, videos, problems, next targets). Tests: 706 passed (src unchanged).
+* Owner's written decision (13 Dec, later the same day): the defaults are now `--text-identity 1 --rescue 1 --focus 2
+  --expand 1 --stop-at-pick 1` with 6 OCR processes (`final_1208.py` FINAL_FLAGS; FLAGS_1209 keeps the old string;
+  `final_1208.sh`; kit `3_commands/run.py`: 6 processes on a GPU, `--classic` = before 13 Dec, `--ref-name` test).
+  AGENTS.md rule 1 records the text-rule exception for the AI PC reader (laptop `src/` unchanged).
+* Owner asked to TEST "REF as the product name": `--ref-name 1` (`_ref_name_tag`): printed size (one diameter, one length),
+  a REF of the requested product and size, and the printed date when requested = the text rule's single source, PICK only
+  when unique on the shelf. CPU runs (`refname_1213.sh`, `out/rn_*`, every green counted): Task 3 16 -> 17 (K18), Task 2
+  Drive 24 -> 25, webcam 10-close 6 -> 7; all 2,274 pairs TP 86 -> 89, FP 0. Not a default (owner to decide).
+  New defaults as they run (`df_t3`, focus + expand + stop): Task 3 16 / 20, 0 wrong, 0 absent green (expand used on 25 of
+  41 requests: every absent request reads the whole shelf before "not on shelf"). Kit smoke test on the laptop CPU: Task 1
+  mentor photo PICK box 4 (9.3 s on CPU, 2 processes).
+* GPU queue replaced (`gpu_wait_1213b.sh`; the first one stopped by PID before it started): new defaults Task 3 / Tasks 1-2 /
+  Leo Drive with resources, `--ref-name 1`, 12 processes when >= 13 GB free, process videos.
+* Owner asked what fills the RAM and whether it can be cut. `ram_breakdown_1213.py` (PSS per process of the reader's tree,
+  every 0.5 s; `ram_1213.sh`, OCR in CPU processes because the GPU was full): defaults with 6 OCR processes peak 7.7 GB =
+  main process 5.6 GB (278 threads) + 6 OCR workers 0.31-0.36 GB each + crop worker 0.03 GB. The main process built one
+  RapidOCR engine (det + cls + rec) per thread (27 workers + 24 variant threads), never run with OCR processes.
+  `--shared-reader 1`: one engine object for all threads -> main 2.9 GB, total 4.8 GB (-37 %); Tasks 1-2 picks identical,
+  Task 3 identical on all 41 requests (`sr_t3` vs `df_t3`, 24 CPU processes: USS 11.2 -> 8.5 GB). Made a default
+  (`final_1208.py`, `.sh`, kit). The earlier 15-16 GB were the 24-CPU-process accuracy runs (24 x ~0.33 GB + 5.6 GB main,
+  RSS counts shared pages twice). GPU OCR processes also map the CUDA libraries in RAM: to be measured when the GPU is free.
+  GPU queue restarted with the new FINAL_FLAGS.
+* Owner's decision (13 Dec, after the test): `--ref-name 1` is a default too (`final_1208.py` FINAL_FLAGS, `.sh`, server,
+  kit `run.py`; `--classic` turns it off; AGENTS.md rule 1 updated). Evidence: defaults as they run on Task 3 (`dfr_t3` vs
+  `df_t3`, focus + expand + stop) 16 -> 17 / 20 (K18), 0 wrong, 0 absent green; every green counted (`rn_*`) 86 -> 89 of
+  100, FP 0 on 2,274 pairs. Kit smoke test (laptop CPU): Task 1 mentor photo PICK box 4. GPU queue restarted as
+  `gpu_wait_1213c.sh` (`tm_def_*` = new defaults, `tm_noref_t3` = without REF name). Deck rebuilt (89 % default, K18 PICK).
+* GPU timing of these defaults (`gpu_wait_1213c.sh`, the card shared with other jobs during the runs): Tasks 1-2 every
+  PICK < 2 s (max 1.53 s); Task 3 17 / 20, 0 wrong, PICK median 1.71 s, max 5.46 s, 12 of 17 under 2 s. Slow: K01 / K05
+  (rescue reads of OTHER Sled Bags, K03 / K17, queued ahead of the requested box's normal read) and K09 / K18 / K19
+  (the rescue read itself).
+* Owner (13 Dec): go on until PICK < 2 s and recall > 95 %. Work in progress, opt-in, NOT default yet:
+  * `--rescue 2` (`rescue_read.V2`): a size the bands read nothing for is taken from the along variants (K08's "5.50" /
+    "12" run along the spine; bands cut them into single digits), exactly one value; a letter word glued to a diameter
+    ("Pro4.00", K12) is split. A first version took the union of band and along sizes and lost K18 (a 2.5x tile read
+    the large "3.0" as "30" -> length ambiguous); now a size the bands read stays as in v1.
+    Union version, rescue evidence alone, 20 Task 3 stills x 20 boxes x 41 requests (16,400 pairs, no shelf
+    uniqueness): v1 109 right / 0 wrong, v2 212 / 0. Final version on the AI PC (CPU OCR, every green counted): Task 3
+    17 -> 19 / 20 (K08, K12), 0 wrong, 0 absent green; the other sets and its 16,400-pair check still running.
+  * `--rescue-late 1`: the rescue reads start after the batch's normal reads (a PICK there ends the search), queued in
+    skim order. Same reads, same rule; GPU timing queued (`rescue2_1213.sh`).
+* Safety fix (default): the text rule's "unique on the shelf" check also counts a box already turned into a text MATCH
+  (`TEXT_MATCH`); before, its new reason no longer carried the text tag, so a second box with the same product + size
+  could also pass. Stricter only.
+* Open: results of `rescue2_1213.sh`, then the owner's decision on `--rescue 2 --rescue-late 1` as defaults; K13 (thin
+  name, length read as 30 and 33) needs a closer view.
+
 ## 2026-12-11 - Claude Code: PR #3 merged with main; fast_lines on RapidOCR 3.9.2
 
 * Owner asked to resolve PR #3's conflict and merge it. Conflict only in this file: both sides kept, newest first
