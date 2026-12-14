@@ -2,6 +2,22 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-14 (evening) - Claude Code: reader fixes - date order, along 2.0x, 180-degree pass, quarter diameters
+
+* Owner (14 Dec): go on with the reader fixes and report. `aipc_tasks.date_hit`: the skim (and the look's rescue words)
+  matching the requested printed date puts that box first (order only; Task 3 K05 3.9 -> 0.9-1.1 s, K17 1.6-1.9 -> 1.0 s).
+  `rescue_read`: along scale 2.0x added (K19 diameter now agreed by 2 variants); a second pass on the box turned 180 degrees
+  when a size (bands) or the name + REF (along tiles) stayed unread; a diameter that is not a multiple of 0.25 mm is
+  dropped (the 180-degree pass read Chroma's stacked 3.5 / 36 as 3.53). Switches for A/B timing: RESCUE_V3=0,
+  DATE_ORDER=0 (default on).
+* Checked on the AI PC (`final4_1214.sh`): identity check of 1,040 box reads: 0 wrong identities, 0 wrong sizes, 0 wrong
+  boxes for real requests, complete and right 449 -> 568 (cut REFs read 10 -> 13; a REF alone never picks). Reader,
+  every green counted: 93 -> 95 of 100, 0 wrong on 2,274 pairs (Task 3 20 / 20: K13, K19 found). A/B GPU timing on
+  Task 3, same window, twice (`ab_1214.sh`): median 1.75-1.93 -> 2.04-2.13 s, max 4.7-5.7 -> 6.5-6.9 s (heavier rescue
+  of other candidates delays later batches; K18 4.7-5.7 -> 6.5-6.9 s); K13 / K19 now picked at 4.0-4.9 s.
+* Owner chose: keep the fixes and limit the extra passes to boxes whose skim matches the request (next entry).
+* Tests: 712 passed.
+
 ## 2026-12-14 - Claude Code: rescue read v2 + late rescue as defaults, safety check of the rescue read, team kit in the repo
 
 * Found while measuring v2 (13 Dec): the rescue read v1 (default of 13 Dec) misreads sizes. A band cuts text printed

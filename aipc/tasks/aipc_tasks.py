@@ -289,6 +289,8 @@ def _cached_run(self, img, use_cls=True, count=True):
 
 if PREFETCH:
     SizeTextReader._run = _cached_run
+    if RESCUE:      # 14 Dec: the rescue read's second pass (box turned 180) queues all its OCR inputs at once
+        rescue_read.PREFETCH = lambda imgs: [_cached_run(None, im, True, count=False) for im in imgs]
 
 # 8 Dec: FAST_LINES=1 (experiment, PR #3 fast_lines on the AI PC): a size-label read first tries the recogniser alone on
 # lines cut by projection profiles, in the OCR processes (ocr_worker.run_fast); a clear read (the same rule as read():
@@ -777,12 +779,21 @@ def name_hit(text, req):
     return int(any(w in low for w in words))
 
 
+def date_hit(text, req):
+    """14 Dec, order only (never evidence): 1 if the requested printed date is in the skim text. Task 3: the 4 Sled Bags
+    show the same name and no size, so all 4 were read at once and the dated one ended at 2.7-2.8 s (K01 / K05)."""
+    if getattr(req, "expiry", None) is None or not text or os.environ.get("DATE_ORDER", "1") == "0":
+        return 0
+    from src.box_expiry import find_dates
+    return int(req.expiry in find_dates(text))
+
+
 def skim_both(crops, req):
-    """--skim-name 1 (8 Nov): one skim pass -> (requested numbers seen, requested product name seen). Order only:
-    boxes showing the product name go first, then by numbers (Task 3: the Accuforce boxes' sizes are small on a dark
-    band and the 640 px skim missed them, so they were read 19th of 20)."""
+    """--skim-name 1 (8 Nov): one skim pass -> (requested numbers seen, requested product name seen, requested date
+    seen). Order only: boxes showing the product name go first, then the requested date, then by numbers (Task 3: the
+    Accuforce boxes' sizes are small on a dark band and the 640 px skim missed them, so they were read 19th of 20)."""
     text = skim_text(crops[1])
-    return hits_of(text, req) + ref_hits(text, req), name_hit(text, req)
+    return hits_of(text, req) + ref_hits(text, req), name_hit(text, req), date_hit(text, req)
 
 
 REF_ORDER = opts["--ref-order"] == "1"
@@ -864,7 +875,7 @@ def skim_both_looked(g, crops, req):
         best = max(LOOK, key=lambda e: _poly_iou(p, e[0]))
         if _poly_iou(p, best[0]) >= LOOK_IOU and float((f * best[1]).sum()) >= LOOK_NCC:
             LOOK_STATS["hit"] += 1
-            return hits_of(best[2], req) + ref_hits(best[2], req), name_hit(best[2], req)
+            return hits_of(best[2], req) + ref_hits(best[2], req), name_hit(best[2], req), date_hit(best[2], req)
         LOOK_STATS["miss"] += 1
     return skim_both(crops, req)
 
@@ -889,15 +900,16 @@ def read_all(frame, groups, req, t0):
         if LOOK:
             STAGE["look_hit"] = LOOK_STATS["hit"] - n0.get("hit", 0)
             STAGE["look_miss"] = LOOK_STATS["miss"] - n0.get("miss", 0)
-        hits = [h for h, _ in both]
-        few = sum(n for _, n in both) <= max(3, len(groups) // 4)  # the name picks out a few boxes (not Task 2's 27
+        hits = [b[0] for b in both]
+        dates = [b[2] for b in both]
+        few = sum(b[1] for b in both) <= max(3, len(groups) // 4)  # the name picks out a few boxes (not Task 2's 27
         if few:                                                    # Chroma): they go first and their 4 outlines are
-            names = [n for _, n in both]                           # queued at once; otherwise the numbers alone
-        order.sort(key=lambda i: (-names[i], -hits[i]))
+            names = [b[1] for b in both]                           # queued at once; otherwise the numbers alone
+        order.sort(key=lambda i: (-names[i], -dates[i], -hits[i]))   # 14 Dec: the requested date before the numbers
         t_skim = time.perf_counter() - t0
         STAGE["skim_s"], STAGE["order"] = round(t_skim, 4), order[:]            # diagnosis only (8 Nov)
-        STAGE["name_seen"], STAGE["hits"] = [n for _, n in both], hits[:]
-        _TEXTCTX.update(hits=hits[:], names=[n for _, n in both])
+        STAGE["name_seen"], STAGE["hits"], STAGE["date_seen"] = [b[1] for b in both], hits[:], dates[:]
+        _TEXTCTX.update(hits=hits[:], names=[b[1] for b in both])
     elif opts["--order"] in ("skim", "label") and req.diameter is not None:
         fn = label_hits if opts["--order"] == "label" else (lambda c, r: quick_hits(c[1], r))
         hits = list(POOL.map(lambda c: fn(c[0] if isinstance(c, list) else c, req), crops))

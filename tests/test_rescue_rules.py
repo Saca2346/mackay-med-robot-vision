@@ -27,3 +27,10 @@ def test_dropped_decimal_point_is_not_a_length():
     assert rr._sizes({3.0}, set(), set(), {24.0}, {30.0}, set()) == ({3.0}, {24.0})    # K18, along read "3.0" as 30
     D, L = rr._sizes({2.0}, set(), set(), set(), {20.0, 9.0}, set())                  # box20 K09: stays ambiguous
     assert D == {2.0} and len(L) == 2
+
+
+def test_diameter_not_a_quarter_is_dropped():
+    D, L = rr._sizes(set(), set(), {3.53}, set(), set(), {36.0})      # Chroma 3.5 x 36 turned 180: "3.53" misread
+    assert D == set() and L == {36.0}
+    D, _ = rr._sizes({2.75}, set(), set(), set(), set(), set())
+    assert D == {2.75}
