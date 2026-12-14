@@ -7,11 +7,13 @@ __pycache__/
 # hasil uji, rekaman, log (besar)
 results/
 
-# model dan bobot (besar; sudah ada di server)
-models/
+# model and weights: only the two files the reader runs (owner, 14 Dec 2026: the repository is private)
+models/*
 *.pt
 *.onnx
 *.engine
+!models/box_y26_maxB.pt
+!aipc/det/weights/refiner.pt
 
 # data rumah sakit: foto punggung kotak, bukti GTIN, inventaris asli
 data/rak/punggung/
