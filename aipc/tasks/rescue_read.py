@@ -91,6 +91,15 @@ def _agreed(vals):
     return set(vals) if len(vals) >= ALONG_AGREE else set()
 
 
+def _pick(band, along, weak):
+    """v2: one size field. The strong band tokens and the agreeing along variants both count; when both read a value
+    and they differ, the size is not read (both returned: the one-value rule fails). Weak band tokens only when
+    neither read anything."""
+    if band and along and band != along:
+        return band | along
+    return band or along or weak
+
+
 def _split_glued(toks):
     if not V2:
         return toks
@@ -165,16 +174,18 @@ def evidence(box, reader, cfg):
             prods.add(p)
     D = {i.diameter for i in ids if i.diameter_ok and i.diameter is not None}
     L = {i.length for i in ids if i.length_ok and i.length is not None}
-    if V2:      # along sizes only for a field the bands read nothing for (K18: bands 3.0 / 24, along "3.0" read as "30");
-        ida = [parse(t) for t in alongs]   # then the weak band tokens (_across weak=True) for a size still unread
-        if not D:
-            D = _agreed([i.diameter for i in ida if i.diameter_ok and i.diameter is not None])
-        if not L:
-            L = _agreed([i.length for i in ida if i.length_ok and i.length is not None])
-        if not D:
-            D = {i.diameter for i in idw if i.diameter_ok and i.diameter is not None}
-        if not L:
-            L = {i.length for i in idw if i.length_ok and i.length is not None}
+    if V2:      # strong band tokens, else 2+ agreeing along variants, else weak band tokens (_across weak=True)
+        ida = [parse(t) for t in alongs]
+        Da = _agreed([i.diameter for i in ida if i.diameter_ok and i.diameter is not None])
+        La = _agreed([i.length for i in ida if i.length_ok and i.length is not None])
+        Dw = {i.diameter for i in idw if i.diameter_ok and i.diameter is not None}
+        Lw = {i.length for i in idw if i.length_ok and i.length is not None}
+        D = _pick(D, Da, Dw)
+        if len(D) == 1:         # "3.0" read without its dot is "30": never a length next to a diameter of 3.0
+            x = next(iter(D)) * 10   # (close set, Sapphire 3 x 15: an inverted band read "30"; K18: along tiles)
+            if abs(x - round(x)) < 1e-6:
+                L, La, Lw = L - {round(x)}, La - {round(x)}, Lw - {round(x)}
+        L = _pick(L, La, Lw)
     toks = [t for b in bands for t in b] + [t for a in alongs for t in a]
     text = " ".join(t.text for t in toks)
     ident = Identity(text=text[:400], notes=["rescue read (bands + along tiles)"])
