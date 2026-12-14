@@ -1,11 +1,10 @@
 """pytest tests/test_expiry_request.py -q  (request for ONE dated box among identical ones, e.g. the 4 Sled Bags)"""
 import datetime as dt
-import importlib.util
 
 import pytest
 
 import src.box_verifier as bv
-from src.box_demo import HABIS, SIAP, lookup
+from src.box_demo import HABIS, lookup
 from src.box_inventory import STATUS_DIAMBIL, STATUS_OK, InvBox, Inventory
 from src.box_verifier import CANDIDATE, MATCH, TrackState, parse_request, pick_fefo
 
@@ -76,12 +75,3 @@ def test_pick_goes_to_the_box_with_the_requested_date_even_if_another_is_earlier
     bv.REQUIRED_EXPIRY = dt.date(2029, 3, 24)
     states = {1: _matched(dt.date(2029, 3, 10)), 2: _matched(dt.date(2029, 3, 24)), 3: _matched(None)}
     assert pick_fefo(states, 2) == 2
-
-
-def test_camera_request_keeps_the_date():
-    spec = importlib.util.spec_from_file_location("demo_request", "scripts/demo_request.py")
-    dr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(dr)
-    assert dr.camera_request(parse_request("permanent sled bag 2029-03-24")) == "permanent sled bag 2029-03-24"
-    assert dr.camera_request(parse_request("angiolite 2.5 x 29")) == "angiolite,2.5,29"
-    assert parse_request(dr.camera_request(parse_request("angiolite 2.5 x 29 2028-07-31"))).expiry == dt.date(2028, 7, 31)

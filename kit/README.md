@@ -5,27 +5,27 @@ and writes the PICK, its outline, the brand / detail / barcode crops and the gra
 `Mackay_Vision_Complete` zip of 9 Dec: that one still read every box with 12 OCR processes (up to about 20 GB of GPU
 memory). This one searches only for the requested box and uses 6 OCR processes (about 7-9 GB, see below).
 
-## 1. Get the code and the team files
+## 1. Get the code and the example photos
 
 ```bat
 cd C:\
 git clone https://github.com/Saca2346/mackay-med-robot-vision.git mackay
 cd mackay
-git checkout claude/aipc-rescue-20261213
+git checkout claude/clean-model-20261214
 ```
 
-Use a short folder such as `C:\mackay`: PyTorch installs files with very long names and Windows stops at 260
-characters per path.
+The repository is private: you need to be added to it on GitHub (ask Saca). Use a short folder such as `C:\mackay`:
+PyTorch installs files with very long names and Windows stops at 260 characters per path.
 
-The model files and the example photos are **not in Git** (the repository is public). Download
-`Mackay_Vision_team_files_20261214.zip` from the team's Drive folder and unzip it **into** `C:\mackay`, so that these
-files exist:
+The model files come with the clone (`models/box_y26_maxB.pt`, `aipc/det/weights/refiner.pt`). The example photos are
+hospital data and are **not** in Git: download `Mackay_Vision_team_files_20261214.zip` from the team's Drive folder and
+unzip it **into** `C:\mackay` (only its `kit\example_photos\` part is needed now), so that these files exist:
 
 ```text
-C:\mackay\models\box_y26_maxB.pt
-C:\mackay\aipc\det\weights\refiner.pt
 C:\mackay\kit\example_photos\*.jpg / *.png / requests.csv
 ```
+
+On Linux: the same clone, then `kit/setup_linux.sh` (step 2) and `kit/run_examples_linux.sh` (step 3).
 
 ## 2. Set up (once)
 

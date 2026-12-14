@@ -114,32 +114,6 @@ def test_signature_matches_same_spine_even_reversed_and_not_other_colors():
     assert similarity(s, signature(navy)) < 0.6
 
 
-def test_nurse_review_confirms_edits_and_deletes(tmp_path, monkeypatch):
-    import argparse
-    import builtins
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("rak_inventaris", "scripts/rak_inventaris.py")
-    rak = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rak)
-    rak.open_image = lambda p: None
-    inv = Inventory(tmp_path / "inv.csv")
-    a = place_scanned(inv, ("angiolite", 2.5, 29.0), "teks + REF (2 bacaan)", "", "", "", 1, "", "")
-    b = place_scanned(inv, ("angiolite", 4.0, 19.0), "teks + REF (2 bacaan)", "", "", "", 2, "", "")
-    c = place_scanned(inv, ("accuforce", 2.5, 12.0), "teks + REF (2 bacaan)", "", "", "", 3, "", "")
-    inv.save()
-    answers = iter(["Sari Wulandari",
-                    "y",                                                       # a benar
-                    "e", "angiolite", "4", "19", "", "2512587", "2028-09-21",   # b: isi LOT dan kedaluwarsa
-                    "n"])                                                      # c: tercatat dua kali -> hapus
-    monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
-    rak.cek(argparse.Namespace(inventaris=str(tmp_path / "inv.csv"), by=None, semua=False, tanpa_gambar=True,
-                               config="config/box_pipeline_config.yaml"))
-    out = Inventory(tmp_path / "inv.csv")
-    assert out.boxes[a.box_id].status == STATUS_OK and out.boxes[a.box_id].checked_by == "Sari Wulandari"
-    assert out.boxes[b.box_id].lot == "2512587" and out.boxes[b.box_id].expiry == "2028-09-21"
-    assert c.box_id not in out.boxes
-
-
 def test_sizeless_product_name_is_a_key_and_needs_second_source():
     names = ["permanent sled bag", "agent"]
     ev = Evidence(text=parse_identity([OcrToken("Permanent Sled Bag", 0.99)], names))
@@ -153,50 +127,6 @@ def test_distinctive_first_word_reads_multiword_product():
     assert i.product == "conqueror nc pro" and i.product_ok
     j = parse_identity([OcrToken("NC", 0.99), OcrToken("Pro", 0.99)], names)          # kata umum: tidak cukup
     assert j.product != "conqueror nc pro" or not j.product_ok
-
-
-def test_edit_rejects_brand_as_product_rep_as_gtin_and_product_as_lot(monkeypatch):
-    import builtins
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("rak_inventaris", "scripts/rak_inventaris.py")
-    rak = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rak)
-    from src.box_inventory import InvBox
-    b = InvBox(box_id="K08")
-    answers = iter(["boston scientific", "nc emerge",          # merek ditolak -> pilih produk
-                    "5,5", "12",
-                    "DE-RS3024ASM", "08714729847182",           # kode REF bukan GTIN
-                    "NC Emerge Monorail", "38259111",           # nama produk bukan LOT
-                    "03-01-2028", "2028-01-03"])
-    monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
-    rak.edit_box(b)
-    assert (b.product, b.diameter, b.length, b.brand) == ("nc emerge", 5.5, 12.0, "boston scientific")
-    assert (b.gtin, b.lot, b.expiry) == ("08714729847182", "38259111", "2028-01-03")
-    b2 = InvBox(box_id="K01")
-    answers = iter(["sled bag", "-", "-", "2029-04-26"])            # produk tanpa ukuran: diameter/panjang dilewati
-    monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
-    rak.edit_box(b2)
-    assert (b2.product, b2.diameter, b2.length, b2.expiry) == ("permanent sled bag", None, None, "2029-04-26")
-
-
-def test_box_returned_to_shelf_restores_status(tmp_path):
-    import argparse
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("rak_inventaris", "scripts/rak_inventaris.py")
-    rak = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(rak)
-    inv = Inventory(tmp_path / "inv.csv")
-    a = place_scanned(inv, ("angiolite", 2.5, 29.0), "teks + REF (2 bacaan)", "", "", "", 1, "", "")
-    b = place_scanned(inv, ("angiolite", 4.0, 19.0), "teks + REF (2 bacaan)", "", "", "", 2, "", "")
-    a.status, a.checked_by, a.taken_at = STATUS_DIAMBIL, "Sari Wulandari", "2026-09-30T07:04:00"
-    b.status, b.taken_at = STATUS_DIAMBIL, "2026-09-30T07:05:00"               # belum pernah diperiksa perawat
-    inv.save()
-    rak.kembali(argparse.Namespace(inventaris=str(tmp_path / "inv.csv"), kotak=f"{a.box_id.lower()},{b.box_id}",
-                                   config="config/box_pipeline_config.yaml"))
-    out = Inventory(tmp_path / "inv.csv")
-    assert out.boxes[a.box_id].status == STATUS_OK and not out.boxes[a.box_id].taken_at
-    assert out.boxes[b.box_id].status not in (STATUS_OK, STATUS_DIAMBIL)       # tetap harus diperiksa perawat
-    assert "dikembalikan" in out.boxes[a.box_id].note
 
 
 def test_running_program_does_not_overwrite_kembali_from_another_window(tmp_path):

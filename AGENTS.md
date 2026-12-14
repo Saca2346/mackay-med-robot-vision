@@ -1,7 +1,8 @@
 # Rules for AI coding assistants (Claude Code, Codex) in this repository
 
-Project: vision module of the Mackay / NSTC medicine-box robot. A camera (RealSense D455) finds medicine boxes on a shelf
-(YOLO11-OBB), reads them (OCR, REF code, GS1 barcode) and tells the robot which box to pick.
+Project: vision module of the Mackay / NSTC medicine-box robot. A shelf photo goes in; the reader finds the medicine boxes
+(YOLO26s-OBB), reads them (OCR, REF code, GTIN text, printed date) and tells the robot which box to pick.
+This branch (`claude/clean-model-20261214`) holds only the reader and the run kit; the full history is on `main`.
 
 ## Safety rules (never change without the project owner's written decision)
 
@@ -21,16 +22,17 @@ Project: vision module of the Mackay / NSTC medicine-box robot. A camera (RealSe
 2. A request for a dated box (`... 2029-03-24`) may only PICK after that printed date was read (`src/box_verifier.py`, `REQUIRED_EXPIRY`).
 3. Never mark inventory rows verified or taken on the user's behalf; tests use a copy of `data/rak/inventaris.csv`.
 4. Never create new detection classes or put product names in class / label files.
-5. Test and replay runs must write their logs to a scratch or session folder, never into `results/bukti_*` (evidence).
-   Use `scripts/sesi_config.py` or `scripts/demo_foto_target.py`, which redirect all outputs.
+5. Test and replay runs write to `kit/output/` or a scratch folder (both ignored by Git), never into evidence folders.
 
 ## Repository hygiene
 
-* This repository is public: never commit inventory files, photos, videos, models, serial numbers, passwords or tokens
-  (see `.gitignore`). Data lives on the lab server, not on GitHub.
+* Owner's decision 14 Dec 2026: the repository is private and holds the two model files `models/box_y26_maxB.pt` and
+  `aipc/det/weights/refiner.pt`. Never commit photos, videos, inventory files or other hospital data, serial numbers,
+  passwords or tokens (see `.gitignore`); they stay on the lab server and the team Drive. If the repository is ever made
+  public again, the model files must be removed from its history first.
 * Code, comments, docs and screen texts are in English. Keep `.bat` files ASCII with CRLF line endings; inside `.bat` use
   labels and `goto` instead of `( ... )` blocks that read `%VAR%` set in the same block.
-* Run `venv\Scripts\python.exe -m pytest tests -q` before handing work over; all tests must pass.
+* Run `python -m pytest tests -q` (with the kit's venv) before handing work over; all tests must pass.
 * Commit only when the owner asks; one branch per assistant (`claude/<topic>`, `codex/<topic>`), merged after review.
 
 ## Coordination between assistants
@@ -44,8 +46,11 @@ Project: vision module of the Mackay / NSTC medicine-box robot. A camera (RealSe
 
 | Path | Content |
 | --- | --- |
-| `src/` | pipeline: detector, OCR, verifier (decision rules), session (search / PICK / TAKEN), inventory |
-| `scripts/` | entry points: `test_webcam_box.py` (live / replay / photo), `demo_request.py`, calibration, session tools |
-| `DEMO.bat`, `UJI_REALSENSE.bat` | menus used in front of the shelf (menu S = recorded test session) |
-| `docs/` | guides; start with `docs/TEST_SESSION_GUIDE.md`, `docs/FIXES_LOG_20261008-11.md` |
+| `kit/` | run the reader on any desktop: setup / run scripts (Windows `.bat`, Linux `.sh`), `run.py`, requirements |
+| `aipc/tasks/` | the reader (`aipc_tasks.py`), its defaults (`final_1208.py`), rescue read, OCR worker processes, PICK crops |
+| `aipc/det/` | outline refinement (`refine_lib.py`, `tightlib.py`) and its weights |
+| `src/` | shared pipeline: detector wrapper, OCR, REF / GTIN / date parsing, verifier (decision rules), grasp output |
+| `scripts/test_webcam_box.py` | box / label grouping used by the reader (the laptop live tools are on `main`) |
+| `models/` | the box detector `box_y26_maxB.pt` |
 | `tests/` | automated tests (pytest) |
+| `docs/HANDOFF.md` | coordination log for this branch |
