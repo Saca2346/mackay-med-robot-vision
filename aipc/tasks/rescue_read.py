@@ -30,13 +30,57 @@ BAND_LEN, BAND_STEP, BAND_UP = 1.6, 0.6, 3.0
 ALONG_UPS, ALONG_RATIO = (1.5, 2.5), 4.0
 # 13 Dec, v2 (`--rescue 2`): (a) a size the bands read NOTHING for is taken from the along variants (each variant's
 # tiles parsed together): K08's "5.50" / "12" run ALONG the spine, so a band cuts them into single digits, while every
-# along variant reads "5.5" + "12" + "2028-01-03". Exactly one value over the along variants, else not read. A size the
+# along variant reads "5.5" + "12" + "2028-01-03". Exactly one value over the along variants, read by at least two
+# of them (_agreed), else not read. A size the
 # bands did read stays as in v1 (first try took the union: K18's bands read 3.0 / 24, a 2.5x along tile read the large
 # "3.0" as "30" -> length ambiguous -> K18 lost on the AI PC run v2_t3). (b) a letter word glued to a diameter ("Pro4.00", K12) is split before parsing: the parser
 # skips a number with a 2+ letter prefix as part of a code; only x.00 / x.25 / x.50 / x.75 standing at the token's end
 # is split, so REF / LOT codes (no dot) are untouched.
 V2 = False
 _GLUED = re.compile(r"^(.*?[A-Za-z]{2,})(\d[.,](?:00|25|50|75))$")
+
+
+ACROSS_MIN_W, ACROSS_RATIO, ACROSS_END, ACROSS_WIDE = 0.44, 0.75, 0.02, 0.85
+
+
+def _across(toks, shape):
+    """v2: the band tokens a SIZE may come from. A band is the spine cut across and turned upright, so a number printed
+    across the spine is a wide token (its glyphs span half the spine height or more: K09 / K13 / K18 0.48-0.82 of the
+    band width). Text printed ALONG the spine shows up as single glyphs (K08 webcam: the date's "2028" -> "8", length 8;
+    "5.50 mm" -> "5" "mm" -> diameter 5; 0.21-0.39 of the band width) or as a tall token cut at the band's ends (K11
+    close set: "50" from "15...", width 0.47 of its height). Kept: tokens at least 0.75 as wide as tall, >= ACROSS_MIN_W of the band width, not touching
+    the band's top / bottom (a cut number); or any token spanning >= ACROSS_WIDE of the band width (Task 2 Drive photo:
+    Chroma's stacked "2.5" / "19" read as one token "2.519", 0.96 of the width, taller than wide and touching both
+    ends; text along the spine never reached 0.7). One glyph never counts (a rotated glyph of text
+    along the spine is wider than tall: webcam box20, K15's "29" gave a lone "9"). Text along the spine is read by the
+    along tiles."""
+    H, W = shape[:2]
+    out = []
+    for t in toks:
+        if len(re.sub(r"[^0-9A-Za-z]", "", t.text)) < 2:
+            continue                    # one glyph: a rotated glyph of text along the spine (box20 K15: "9" of "29")
+        q = np.asarray(t.poly, np.float32) if t.poly is not None else None
+        if q is None or q.size < 8:
+            continue
+        q = q.reshape(-1, 2)
+        w = float(np.linalg.norm(q[1] - q[0]))
+        h = float(np.linalg.norm(q[3] - q[0]))
+        y0, y1 = float(q[:, 1].min()), float(q[:, 1].max())
+        if (w >= ACROSS_RATIO * h and w >= ACROSS_MIN_W * W and y0 > ACROSS_END * H and y1 < (1 - ACROSS_END) * H) \
+                or w >= ACROSS_WIDE * W:
+            out.append(t)
+    return out
+
+
+ALONG_AGREE = 2
+
+
+def _agreed(vals):
+    """v2: a size from the along variants counts only when at least ALONG_AGREE of them read it and none reads another
+    value (webcam box20, K09: one variant read the across-printed "2.0" as length "20"; K08 / K12: 4 / 3 of 4 agree)."""
+    if len(set(vals)) > 1:
+        return set(vals)                # two values: the caller's one-value rule leaves the size unread
+    return set(vals) if len(vals) >= ALONG_AGREE else set()
 
 
 def _split_glued(toks):
@@ -103,6 +147,8 @@ def evidence(box, reader, cfg):
     alongs = [_split_glued([t for tile in v for t in reader.read_once(tile).tokens]) for v in along_inputs(box)]
     ids = [parse(t) for t in bands]
     prods = {i.product for i in ids if i.product_ok and i.product}
+    if V2:      # sizes of the bands only from wide ACROSS tokens away from the band's ends (_across)
+        ids = [parse(_across(t, b.shape)) for t, b in zip(bands, band_inputs(box))]
     for toks in alongs:
         p, ok, _ = _find_product(toks, cfg["catalog"], mc)
         if ok and p:
@@ -112,9 +158,9 @@ def evidence(box, reader, cfg):
     if V2:      # along sizes only for a field the bands read nothing for (K18: bands 3.0 / 24, along "3.0" read as "30")
         ida = [parse(t) for t in alongs]
         if not D:
-            D = {i.diameter for i in ida if i.diameter_ok and i.diameter is not None}
+            D = _agreed([i.diameter for i in ida if i.diameter_ok and i.diameter is not None])
         if not L:
-            L = {i.length for i in ida if i.length_ok and i.length is not None}
+            L = _agreed([i.length for i in ida if i.length_ok and i.length is not None])
     toks = [t for b in bands for t in b] + [t for a in alongs for t in a]
     text = " ".join(t.text for t in toks)
     ident = Identity(text=text[:400], notes=["rescue read (bands + along tiles)"])

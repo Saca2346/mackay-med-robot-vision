@@ -26,3 +26,8 @@ data/gtin_evidence/
 
 # box list built from the inventory (hospital data)
 data/rak/box_list*
+
+# team kit (kit/README.md): venv, run outputs and the example photos stay out of Git
+kit/venv/
+kit/output/
+kit/example_photos/

@@ -5,7 +5,7 @@
 cd "$(dirname "$0")"
 PFX=${1:-f12}; N=${2:-1}; MODES=${3:-"time task3"}
 export OCR_ALGO=HEURISTIC
-FINAL="--imgsz 544x960 --workers 27 --cls-cpu 1 --proc-threads 1 --order skim --snap 1 --refine 1 --refine-device cuda --draw-imgsz 1280 --variants 1 --lazy 1 --ordered-prefetch 1 --priority 1 --refine-webcam 0 --webcam-ends 1 --views B:1280:0+B:544x960:0 --alt-views 1 --alt-lazy 1 --skim-name 1 --split-sizes 1 --spine-size 1 --par-variants 1 --pick-crops 1 --look 1 --procs 6 --top-k 6 --ref-order 1 --text-identity 1 --rescue 1 --focus 2 --expand 1 --stop-at-pick 1 --shared-reader 1 --ref-name 1"
+FINAL="--imgsz 544x960 --workers 27 --cls-cpu 1 --proc-threads 1 --order skim --snap 1 --refine 1 --refine-device cuda --draw-imgsz 1280 --variants 1 --lazy 1 --ordered-prefetch 1 --priority 1 --refine-webcam 0 --webcam-ends 1 --views B:1280:0+B:544x960:0 --alt-views 1 --alt-lazy 1 --skim-name 1 --split-sizes 1 --spine-size 1 --par-variants 1 --pick-crops 1 --look 1 --procs 6 --top-k 6 --ref-order 1 --text-identity 1 --rescue 2 --rescue-late 1 --focus 2 --expand 1 --stop-at-pick 1 --shared-reader 1 --ref-name 1"
 S="../livesets/box20_multi ../livesets/box12_multi ../livesets/box10close_multi"
 m() { T=$1; shift; echo "== $(date +%T) $T"; PYTHONPATH=../pylib timeout 3600 ~/trse_venv/bin/python measure_1208.py $T -- "$@" 2>&1 | tail -1 | cut -c1-100; echo "engine_errors $(grep -ac OCR_ENGINE_ERROR chain_last_$T.log)"; }
 echo "start $(date +%T) gpu $(nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader) load $(cut -d' ' -f1-3 /proc/loadavg)"

@@ -1,0 +1,11 @@
+# Fallback when an exact version above is not available for this Python: newest compatible versions.
+ultralytics>=8.4.0
+torch
+opencv-python
+numpy
+onnxruntime
+rapidocr>=3.0
+PyYAML
+shapely
+pillow
+zxing-cpp

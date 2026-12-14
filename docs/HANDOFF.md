@@ -2,6 +2,33 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-14 - Claude Code: rescue read v2 + late rescue as defaults, safety check of the rescue read, team kit in the repo
+
+* Found while measuring v2 (13 Dec): the rescue read v1 (default of 13 Dec) misreads sizes. A band cuts text printed
+  ALONG the spine into single glyphs ("5.50 mm" -> "5" "mm" -> diameter 5; the date "2028" -> length 8 or 20) and cuts
+  numbers at its ends ("15..." -> "50"). Check against each box's TRUE identity (`rescue_eval4.py`, rescue evidence
+  alone, no normal read, no shelf uniqueness; first still of each Task 3 case + each request of the 3 webcam sets,
+  1,040 box reads): v1 22 complete but wrong identities, 177 wrong sizes, 7 wrong boxes accepted for real requests;
+  v2 5 / 6 / 0, complete and right 122 -> 457. In the full reader runs both stayed at 0 wrong (the normal read and the
+  uniqueness check stopped them), but v1 alone was not safe.
+* `rescue_read.py` v2 (`--rescue 2`): band sizes only from wide ACROSS tokens (>= 0.75 as wide as tall, >= 0.44 of the
+  band width, not touching its ends, or >= 0.85 of the width), never from one glyph; a size the bands read nothing for
+  from the along tiles, only when 2+ of the 4 along variants read the same value and none another; "Pro4.00" split.
+* Owner's decision 14 Dec (option 1): `--rescue 2 --rescue-late 1` are defaults (`final_1208.py` / `.sh`, kit; AGENTS.md
+  rule 1). Reader on every scored set, every green counted (CPU OCR, `v5_*`): 93 of 100 (89 before), 0 wrong on 2,274
+  pairs. Missed: Task 3 K13 and K19, Task 2 Drive Chroma 3.5 x 36, webcam box20 1, box10close 3.
+* GPU timing, card idle, load < 11 (`timing6_1214.sh`): Task 3 18 / 20, 0 wrong, 0 absent green, PICK median 1.34 s,
+  max 3.77 s, 12 of 18 under 2 s (over: K01 2.76, K05 2.52, K08 2.52, K09 2.30, K12 2.42, K18 3.77); Tasks 1-2 every
+  PICK under 1.1 s. GPU peak 7.0 GB (Task 3) / 9.0 GB (Drive photos), RAM USS 8.8 GB. `--procs 4`: 5.2 GB GPU, 6.9 GB
+  RAM, the same 41 decisions, median 1.68 s. cuDNN without max workspace: no gain (7.4 GB), not kept.
+* The team's kit on Drive (`hasil_20261209.zip`, 9 Dec) still ran 12 OCR processes on every box (no focus / stop at
+  PICK): the ~20 GB of GPU the owner saw. New: `kit/` in this repo (scripts of the tested kit, repo paths) + a team
+  files zip for Drive (models, refiner, example photos; not in Git). `aipc_tasks.py` now runs from a clone directly
+  (code folder found in either layout, `KIT_DET_DEVICE`, optional Task 3 result files), so no kit port is needed.
+  `tests/test_kit_flags.py`: the kit's flags must equal `final_1208.py` FINAL_FLAGS except the device options.
+* Logged only: the rescue read's normal / rescue / merged identity per rescued box (`STAGE["rescue_log"]`).
+* Tests: 708 passed. Not done: owner review of the remaining misses; K13 / K19 / webcam close set need a closer view.
+
 ## 2026-12-13 - Claude Code: rescue read (`--rescue 1`), focus expand, date gate in the AI PC reader; midterm deck
 
 * Owner (13 Dec): tests still above 2 s at times; targets < 2 s and recall > 95 %; key results + videos for the 16 Dec meeting.

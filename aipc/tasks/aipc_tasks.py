@@ -27,7 +27,11 @@ import cv2
 import numpy as np
 
 H = os.path.dirname(os.path.abspath(__file__))
-C = os.path.join(os.path.dirname(H), "code")
+# The code folder (src/, config/, data/): AI PC and kit = tasks/../code; a clone of the GitHub repo = aipc/tasks/../..
+# (14 Dec: the team runs the repo directly, kit/README.md). AIPC_CODE overrides both.
+C = os.environ.get("AIPC_CODE") or (os.path.join(os.path.dirname(H), "code")
+                                    if os.path.isdir(os.path.join(os.path.dirname(H), "code"))
+                                    else os.path.dirname(os.path.dirname(H)))
 sys.path.insert(0, C)
 os.chdir(C)
 import onnxruntime  # noqa: E402
@@ -72,9 +76,10 @@ if opts["--spine-size"] == "1":              # 7 Nov: the printed size on a spin
     import size_split  # noqa: E402
     size_split.install_spine_size(cfg)
 _m, _o = cfg["model"], cfg["ocr"]
+DET_DEVICE = os.environ.get("KIT_DET_DEVICE", "0")   # "0" = first CUDA GPU (AI PC), "cpu" on a PC without one (kit)
 weights = opts["--det"] or os.path.join(os.path.dirname(H), "..", "models", "box_y26_maxB.pt")
 imgsz = [int(v) for v in opts["--imgsz"].split("x")] if "x" in opts["--imgsz"] else int(opts["--imgsz"])
-det = BoxDetector(weights, _m["task"], imgsz, "0", _m["conf"], _m["iou"], cfg["classes"],
+det = BoxDetector(weights, _m["task"], imgsz, DET_DEVICE, _m["conf"], _m["iou"], cfg["classes"],
                   fixed_input=isinstance(imgsz, list))
 if opts["--views"]:                     # 7 Nov: several views merged (multiview.py), for tilted and missed boxes
     from multiview import MultiDetector  # noqa: E402
@@ -575,6 +580,13 @@ def _rescue(crops, req, keep, evs, d, reason):
     d2, r2 = rescue_read.decide(ev, req, cfg, catalog)
     r2 = _text_tag(ev, d2, r2, req)
     with _STAGE_LOCK:
+        def _f(e):              # what a read gave, logged only (diagnosis of the rescue read, 13 Dec)
+            t = e.text if e is not None else None
+            if t is None:
+                return "-"
+            return "%s %s x %s" % (t.product if t.product_ok else "?", t.diameter if t.diameter_ok else "?",
+                                   t.length if t.length_ok else "?")
+        STAGE.setdefault("rescue_log", []).append([_f(evs[0] if evs else None), _f(ev_r), _f(ev), str(d2)])
         STAGE["rescue_boxes"] = STAGE.get("rescue_boxes", 0) + 1
         STAGE["rescue_s"] = STAGE.get("rescue_s", 0.0) + time.perf_counter() - t
     if str(d2) == MATCH or str(r2).startswith(TEXT_TAG):
@@ -1068,7 +1080,7 @@ if opts["--refine"] == "1":      # --snap 1 --refine 1: the learned edge refiner
 # 1280 ones; 28-Sep test 19.4 -> 25.8%). Reading and the decision keep the 544 x 960 outlines.
 DET_DRAW = None
 if opts["--draw-imgsz"] != "0":
-    DET_DRAW = BoxDetector(weights, _m["task"], int(opts["--draw-imgsz"]), "0", _m["conf"], _m["iou"], cfg["classes"])
+    DET_DRAW = BoxDetector(weights, _m["task"], int(opts["--draw-imgsz"]), DET_DEVICE, _m["conf"], _m["iou"], cfg["classes"])
     DET_DRAW.detect(np.zeros((640, 640, 3), np.uint8))
 
 
@@ -1198,10 +1210,13 @@ def task3_requests():
     return out
 
 
-POS = json.load(open(os.path.join(H, "task3_positions.json")))   # box -> centre x of its VERIFIED outlines (29 Oct)
-UNKNOWN = sorted({r["box_id"] for r in csv.DictReader(open(os.path.join(T3, "live_20261029_155853",
-                                                                      "inventory_reference.csv"), encoding="utf-8"))}
-                 - set(POS))
+try:  # the AI PC's Task 3 result files (shelf positions, inventory) are not in the repo / kit; only task3 mode needs them
+    POS = json.load(open(os.path.join(H, "task3_positions.json")))   # box -> centre x of its VERIFIED outlines (29 Oct)
+    UNKNOWN = sorted({r["box_id"] for r in csv.DictReader(open(os.path.join(T3, "live_20261029_155853",
+                                                                          "inventory_reference.csv"), encoding="utf-8"))}
+                     - set(POS))
+except OSError:
+    POS, UNKNOWN = {}, []
 
 
 # The 6 slots no run verified, left to right, as read by Claude from the printed spines of the 29 Oct shelf photo

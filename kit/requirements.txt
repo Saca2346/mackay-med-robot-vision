@@ -1,0 +1,12 @@
+# Same versions as the AI PC (RTX A5000 server, Python 3.12.3) on 20 Nov 2026, CPU build of onnxruntime.
+# Use Python 3.12 (as the AI PC). SETUP.bat installs requirements_gpu.txt instead when an NVIDIA GPU is found.
+ultralytics==8.4.163
+torch==2.14.0
+opencv-python==5.0.0.93
+numpy==2.5.4
+onnxruntime==1.23.2
+rapidocr==3.9.2
+PyYAML==6.0.3
+shapely==2.1.2
+pillow==12.3.0
+zxing-cpp==3.1.1

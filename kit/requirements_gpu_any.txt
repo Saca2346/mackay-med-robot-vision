@@ -1,0 +1,10 @@
+# Fallback on an NVIDIA PC when an exact version of requirements_gpu.txt is not available for this Python.
+ultralytics>=8.4.0
+opencv-python
+numpy
+onnxruntime-gpu
+rapidocr>=3.0
+PyYAML
+shapely
+pillow
+zxing-cpp

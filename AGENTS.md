@@ -15,6 +15,9 @@ Project: vision module of the Mackay / NSTC medicine-box robot. A camera (RealSe
    UNIQUE on the shelf (no other box shows it). Laptop `src/box_verifier.py` is unchanged (two sources). Owner's decision
    13 Dec: `--ref-name 1` is also a default there: the product name may come from a REF of the requested product and size
    read on the box (printed diameter + length read in full, no other product name, requested date read), same uniqueness.
+   Owner's decision 14 Dec (option 1): `--rescue 2 --rescue-late 1` are defaults there (`aipc/tasks/rescue_read.py` v2:
+   band sizes only from wide across tokens, never one glyph; along sizes only when the bands read none and two along
+   variants agree). The rescue read only adds evidence to the same rules above; it never relaxes them.
 2. A request for a dated box (`... 2029-03-24`) may only PICK after that printed date was read (`src/box_verifier.py`, `REQUIRED_EXPIRY`).
 3. Never mark inventory rows verified or taken on the user's behalf; tests use a copy of `data/rak/inventaris.csv`.
 4. Never create new detection classes or put product names in class / label files.
