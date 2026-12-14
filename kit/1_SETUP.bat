@@ -12,16 +12,16 @@ if not defined PY goto nopython
 echo Using: %PY%
 if not exist venv\Scripts\python.exe %PY% -m venv venv
 venv\Scripts\python -m pip install --upgrade pip
-nvidia-smi >nul 2>nul
+venv\Scripts\python gpu_ok.py
 if errorlevel 1 goto cpu
-echo NVIDIA GPU found: installing the GPU versions, as on the AI PC, about 2.5 GB
+echo Installing the GPU versions, as on the AI PC, about 2.5 GB
 venv\Scripts\pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130
 if errorlevel 1 goto pipfail
 venv\Scripts\pip install -r requirements_gpu.txt
 if errorlevel 1 goto anygpu
 goto check
 :cpu
-echo No NVIDIA GPU: installing the CPU versions
+echo Installing the CPU versions
 venv\Scripts\pip install -r requirements.txt
 if errorlevel 1 goto any
 goto check
