@@ -100,6 +100,19 @@ def _pick(band, along, weak):
     return band or along or weak
 
 
+def _sizes(Db, Da, Dw, Lb, La, Lw):
+    """v2: diameter and length from the strong band (b), agreeing along (a) and weak band (w) value sets (_pick). "3.0"
+    read without its dot is "30": a length set that is exactly {10 x the diameter read} is dropped (close set, Sapphire
+    3 x 15: an inverted band read "30"; K18: along tiles). A set with two values stays two (= not read): webcam box20,
+    K09, along {20, 9} must not become {9}."""
+    D = _pick(Db, Da, Dw)
+    if len(D) == 1:
+        x = next(iter(D)) * 10
+        if abs(x - round(x)) < 1e-6:
+            Lb, La, Lw = (set() if v == {round(x)} else v for v in (Lb, La, Lw))
+    return D, _pick(Lb, La, Lw)
+
+
 def _split_glued(toks):
     if not V2:
         return toks
@@ -180,12 +193,7 @@ def evidence(box, reader, cfg):
         La = _agreed([i.length for i in ida if i.length_ok and i.length is not None])
         Dw = {i.diameter for i in idw if i.diameter_ok and i.diameter is not None}
         Lw = {i.length for i in idw if i.length_ok and i.length is not None}
-        D = _pick(D, Da, Dw)
-        if len(D) == 1:         # "3.0" read without its dot is "30": never a length next to a diameter of 3.0
-            x = next(iter(D)) * 10   # (close set, Sapphire 3 x 15: an inverted band read "30"; K18: along tiles)
-            if abs(x - round(x)) < 1e-6:
-                L, La, Lw = L - {round(x)}, La - {round(x)}, Lw - {round(x)}
-        L = _pick(L, La, Lw)
+        D, L = _sizes(D, Da, Dw, L, La, Lw)
     toks = [t for b in bands for t in b] + [t for a in alongs for t in a]
     text = " ".join(t.text for t in toks)
     ident = Identity(text=text[:400], notes=["rescue read (bands + along tiles)"])
