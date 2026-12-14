@@ -62,7 +62,9 @@ Measured on the AI PC (RTX A5000, 14 Dec, card otherwise idle), these defaults:
 Most of the GPU memory is the OCR processes (about 1 GB each). On a smaller card use fewer:
 `kit\3_RUN.bat photo.jpg "request" --procs 4`. Measured on Task 3: GPU 7.0 -> 5.2 GB, RAM 8.8 -> 6.9 GB, the same
 decision on all 41 requests, PICK median 1.34 -> 1.68 s (max 3.8 -> 4.8 s).
-Without an NVIDIA GPU the kit runs on the CPU: same decisions, about 3-10 s per photo.
+Without an NVIDIA GPU the kit runs on the CPU: same decisions, slower (14 Dec, a laptop CPU from a fresh clone:
+PICK in 9-14 s per example photo, about 30 s for "not on the shelf"). The barcode crop needs a sharp photo: on the
+1920 x 1080 webcam stills of Task 3 it is `not found` (brand and detail crops are there).
 
 ## 5. What the reader does (owner defaults, 14 Dec 2026)
 
