@@ -59,6 +59,11 @@ Measured on the AI PC (RTX A5000, 14 Dec, card otherwise idle), these defaults:
 | PICK time median / max | 1.34 s / 3.77 s | 0.69-0.92 s / under 1.1 s |
 | GPU memory, peak | 7.0 GB | 9.0 GB (large Drive photos) |
 
+The kit itself, tested on the AI PC GPU from a fresh clone + fresh venv (14 Dec, the card shared with another job):
+the 6 examples all right; per photo GPU 4.5-4.9 GB and RAM (unique) 8.1-8.3 GB with 6 OCR processes, 3.4-3.7 GB and
+6.0-6.2 GB with `--procs 4`; PICK 1.8-3.1 s (6) / 2.4-3.7 s (4), "not on the shelf" 8.9 / 10.4 s; about 20 s per
+run for loading the models. The kit has no look-ahead skim, so its PICK times are above the AI PC reader's.
+
 Most of the GPU memory is the OCR processes (about 1 GB each). On a smaller card use fewer:
 `kit\3_RUN.bat photo.jpg "request" --procs 4`. Measured on Task 3: GPU 7.0 -> 5.2 GB, RAM 8.8 -> 6.9 GB, the same
 decision on all 41 requests, PICK median 1.34 -> 1.68 s (max 3.8 -> 4.8 s).

@@ -47,7 +47,11 @@ PICKs over 2 s on Task 3:
 * K01 and K05 (dated Sled Bag requests): 2.8 s and 2.5 s.
 * Boxes found only by the rescue read: K08 2.5 s, K09 2.3 s, K12 2.4 s, K18 3.8 s.
 
-`--procs 4`: GPU 5.2 GB, RAM 6.9 GB, the same 41 decisions, median 1.68 s. Without a GPU: the same decisions, 9-14 s
+`--procs 4`: GPU 5.2 GB, RAM 6.9 GB, the same 41 decisions, median 1.68 s. Final code, card shared with another job:
+Task 3 18 / 20, 0 wrong, median 1.45 s, max 3.9 s; Tasks 1-2 under 1.3 s; GPU 7.2 GB.
+
+Team kit on the AI PC GPU, fresh clone + fresh venv (Linux; the `.bat` steps run as commands): KIT READY, the 6
+example photos all right; per photo GPU 4.5-4.9 GB / RAM 8.1-8.3 GB (6 OCR processes), 3.4-3.7 GB / 6.0-6.2 GB (4). Without a GPU: the same decisions, 9-14 s
 per photo on a laptop CPU.
 
 ## 4. Safety finding: the rescue read v1 misread sizes on its own
