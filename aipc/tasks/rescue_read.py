@@ -40,10 +40,10 @@ V2 = False
 _GLUED = re.compile(r"^(.*?[A-Za-z]{2,})(\d[.,](?:00|25|50|75))$")
 
 
-ACROSS_MIN_W, ACROSS_RATIO, ACROSS_END, ACROSS_WIDE = 0.44, 0.75, 0.02, 0.85
+ACROSS_MIN_W, ACROSS_RATIO, ACROSS_END, ACROSS_WIDE = 0.55, 0.75, 0.02, 0.85
 
 
-def _across(toks, shape):
+def _across(toks, shape, weak=False):
     """v2: the band tokens a SIZE may come from. A band is the spine cut across and turned upright, so a number printed
     across the spine is a wide token (its glyphs span half the spine height or more: K09 / K13 / K18 0.48-0.82 of the
     band width). Text printed ALONG the spine shows up as single glyphs (K08 webcam: the date's "2028" -> "8", length 8;
@@ -53,7 +53,12 @@ def _across(toks, shape):
     Chroma's stacked "2.5" / "19" read as one token "2.519", 0.96 of the width, taller than wide and touching both
     ends; text along the spine never reached 0.7). One glyph never counts (a rotated glyph of text
     along the spine is wider than tall: webcam box20, K15's "29" gave a lone "9"). Text along the spine is read by the
-    along tiles."""
+    along tiles.
+    14 Dec (check of 1,040 box reads vs the true identity): ACROSS_MIN_W 0.44 -> 0.55 (box20 K06: "55" from a turned "15",
+    0.50; the narrowest right one: K18 "24", 0.56). A token spanning the whole band ("wide", taller than wide, cut at
+    both ends) is usually text along the spine read sideways (close set: "5mm" of "15mm", "20" of "2028", "3.01"): it is
+    WEAK - returned only with weak=True, only when it holds a decimal number (Chroma "2.519" = 2.5 / 19 stacked), and the
+    caller uses it only when neither a strong band token nor the along tiles read that size."""
     H, W = shape[:2]
     out = []
     for t in toks:
@@ -66,8 +71,11 @@ def _across(toks, shape):
         w = float(np.linalg.norm(q[1] - q[0]))
         h = float(np.linalg.norm(q[3] - q[0]))
         y0, y1 = float(q[:, 1].min()), float(q[:, 1].max())
-        if (w >= ACROSS_RATIO * h and w >= ACROSS_MIN_W * W and y0 > ACROSS_END * H and y1 < (1 - ACROSS_END) * H) \
-                or w >= ACROSS_WIDE * W:
+        strong = w >= ACROSS_RATIO * h and w >= ACROSS_MIN_W * W and y0 > ACROSS_END * H and y1 < (1 - ACROSS_END) * H
+        if weak:
+            if not strong and w >= ACROSS_WIDE * W and re.search(r"\d[.,]\d", t.text):
+                out.append(t)
+        elif strong:
             out.append(t)
     return out
 
@@ -148,19 +156,25 @@ def evidence(box, reader, cfg):
     ids = [parse(t) for t in bands]
     prods = {i.product for i in ids if i.product_ok and i.product}
     if V2:      # sizes of the bands only from wide ACROSS tokens away from the band's ends (_across)
-        ids = [parse(_across(t, b.shape)) for t, b in zip(bands, band_inputs(box))]
+        shapes = [b.shape for b in band_inputs(box)]
+        ids = [parse(_across(t, sh)) for t, sh in zip(bands, shapes)]
+        idw = [parse(_across(t, sh, weak=True)) for t, sh in zip(bands, shapes)]
     for toks in alongs:
         p, ok, _ = _find_product(toks, cfg["catalog"], mc)
         if ok and p:
             prods.add(p)
     D = {i.diameter for i in ids if i.diameter_ok and i.diameter is not None}
     L = {i.length for i in ids if i.length_ok and i.length is not None}
-    if V2:      # along sizes only for a field the bands read nothing for (K18: bands 3.0 / 24, along "3.0" read as "30")
-        ida = [parse(t) for t in alongs]
+    if V2:      # along sizes only for a field the bands read nothing for (K18: bands 3.0 / 24, along "3.0" read as "30");
+        ida = [parse(t) for t in alongs]   # then the weak band tokens (_across weak=True) for a size still unread
         if not D:
             D = _agreed([i.diameter for i in ida if i.diameter_ok and i.diameter is not None])
         if not L:
             L = _agreed([i.length for i in ida if i.length_ok and i.length is not None])
+        if not D:
+            D = {i.diameter for i in idw if i.diameter_ok and i.diameter is not None}
+        if not L:
+            L = {i.length for i in idw if i.length_ok and i.length is not None}
     toks = [t for b in bands for t in b] + [t for a in alongs for t in a]
     text = " ".join(t.text for t in toks)
     ident = Identity(text=text[:400], notes=["rescue read (bands + along tiles)"])
