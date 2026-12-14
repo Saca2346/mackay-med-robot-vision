@@ -61,11 +61,11 @@ the spine into single glyphs or cut numbers, which can produce wrong sizes:
 
 Checked against each box's true identity, rescue evidence alone (no normal read, no shelf uniqueness), 1,040 box reads:
 
-| Rescue read alone | v1 (13 Dec) | v2 (14 Dec) |
+| Rescue read alone | v1 (13 Dec) | v2 (14 Dec, final) |
 | --- | --- | --- |
-| complete identity, right | 122 | 457 |
-| complete identity, **wrong** | 22 | 5 |
-| wrong sizes read | 177 | 6 |
+| complete identity, right | 122 | 449 |
+| complete identity, **wrong** | 22 | 0 |
+| wrong sizes read | 177 | 0 |
 | wrong box accepted for a real request | 7 | 0 |
 
 The full reader never picked a wrong box with v1, because the box's normal read and the uniqueness check stopped every
@@ -74,10 +74,13 @@ case. But the rescue read alone was not safe.
 v2 now takes sizes only from:
 
 * wide tokens printed across the spine, never from one glyph and never from a token cut at the band's ends;
-* the along tiles, when two of their four variants agree.
+* the along tiles, when two of their four variants agree;
+* a token spanning the whole band only when it holds a decimal number and nothing else read that size.
 
-5 complete but wrong identities remain on the small and close webcam views (for example Sapphire 3 read as 3.01). They
-did not cause a wrong PICK; they are being traced.
+A band value and an agreeing along value that differ leave the size unread, and a length equal to 10 x the diameter
+read (a dropped decimal point, "3.0" read as "30") is not used. Each rule comes from a real misread in this check
+(`tests/test_rescue_rules.py`). Still read wrong by both versions: 10 cut REF codes (e.g. "DE-RS2250" on an Ultimaster
+2.75 x 33); a REF alone never makes a PICK (it needs the printed size or a second source).
 
 ## 5. Why the targets are not met, and the next step
 

@@ -27,7 +27,13 @@ Newest entry first. One entry per finished piece of work: date, who, what change
   (code folder found in either layout, `KIT_DET_DEVICE`, optional Task 3 result files), so no kit port is needed.
   `tests/test_kit_flags.py`: the kit's flags must equal `final_1208.py` FINAL_FLAGS except the device options.
 * Logged only: the rescue read's normal / rescue / merged identity per rescued box (`STAGE["rescue_log"]`).
-* Tests: 708 passed. Not done: owner review of the remaining misses; K13 / K19 / webcam close set need a closer view.
+* Later the same day (commits a3e45c3, 3fd3da9, f08a31b): the 5 wrong identities left were traced to band tokens
+  ("5mm", "3.01", "20" spanning the band; "55" at 0.50 width) and one inverted band "30" (a dropped point). Now
+  strong band > 2+ agreeing along > weak band (whole-band token with a decimal), band / along conflict = not read,
+  {10 x diameter} alone is not a length (`_sizes`, `tests/test_rescue_rules.py`). Final check (`final3_1214.sh`, 1,040
+  reads): v2 0 wrong identities, 0 wrong sizes, 0 wrong boxes, 449 complete and right; reader 93 / 100, 0 wrong on
+  2,274 pairs. Kit from a fresh clone + fresh venv on the AI PC GPU: KIT READY, the 6 examples right.
+* Tests: 711 passed. Not done: owner review of the remaining misses; K13 / K19 / webcam close set need a closer view.
 
 ## 2026-12-13 - Claude Code: rescue read (`--rescue 1`), focus expand, date gate in the AI PC reader; midterm deck
 
