@@ -88,15 +88,17 @@ read (a dropped decimal point, "3.0" read as "30") is not used. Each rule comes 
 
 ## 5. Why the targets are not met, and the next step
 
-What is left is print the shelf camera cannot resolve:
+A look at the 7 boxes still missed (final code; review sheet with the crops in the team folder, not in Git):
 
-* thin white names (K13);
-* digits about 8 px tall on 1920 x 1080 webcam stills;
-* glare on close boxes.
+* **readable by eye, a reader problem (4):** Scoreflex 3.0 x 15 (Task 3 and webcam box20: the diameter 3.0 is not
+  read), Ultimaster Nagomi 2.75 x 33 (thin white name; its REF is visible but small and upside down), Chroma 3.5 x 36
+  on the Task 2 Drive photo (large size printed across, upside down). Fixing them would give up to 97 %.
+* **outside the camera frame (3, close webcam set):** the top of the box with the name (Conqueror NC Pro 3.5 x 15,
+  4 x 8) or the requested date (NC Emerge 2028-01-03) is not in the photo. These need other framing or the arm
+  camera's close view (A1-2 step 5).
 
-Relaxing the rules would raise recall but risk wrong boxes, so they stay. The planned close view at the target slot
-(arm camera, A1-2 step 5) reads names, sizes and dates at several times the resolution. That is the path to > 95 %,
-and to under 2 s for the rescue cases, which then no longer need a second read.
+5 of the 7 truth labels are Claude's reading of the photos and still need the owner's review. Relaxing the rules
+would raise recall but risk wrong boxes, so they stay.
 
 ## 6. Where things are
 
