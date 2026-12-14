@@ -181,6 +181,7 @@ RESCUE = opts["--rescue"] in ("1", "2")
 # GPU run of 13 Dec the rescue reads of OTHER boxes (K03 / K17 for a dated Sled Bag request) filled the OCR queue ahead of
 # the requested box's normal read (K01 3.9 s, K05 4.2 s). Same reads, same rule; only when the rescue reads run.
 RESCUE_LATE = RESCUE and opts["--rescue-late"] == "1"
+EXTRA_ALL = os.environ.get("RESCUE_EXTRA_ALL", "0") == "1"   # 14 Dec: 1 = extra rescue passes for every box (A/B timing)
 LATE = {}                                     # --rescue-late 1: box -> its normal read's evidence, for the rescue round
 REF_NAME = opts["--ref-name"] == "1"          # 13 Dec (owner: tested, then made default): text rule with the product name from a REF (_ref_name_tag)
 EXPAND = opts["--expand"] == "1"
@@ -567,16 +568,18 @@ def full(crops, req, par=False, keep=None, late=None):
     return _rescue(crops, req, keep, evs, d, reason)
 
 
-def _rescue(crops, req, keep, evs, d, reason):
+def _rescue(crops, req, keep, evs, d, reason, extra=True):
+    """extra (14 Dec): the rescue read's 2.0x scale and 180-degree pass (rescue_read.evidence); late_round asks for them
+    only for a box whose skim matched the request."""
     many = crops if isinstance(crops, list) else [crops]
     box = many[0][1]
     t = time.perf_counter()
     if PREFETCH:                                   # the rescue's OCR calls all queued at once (they run in parallel)
         _prio.p = 0
-        for img in rescue_read.all_inputs(box):
+        for img in rescue_read.all_inputs(box, extra):
             _cached_run(None, img, True, count=False)
     _rec_start(keep)
-    ev_r, n = rescue_read.evidence(box, reader(), cfg)
+    ev_r, n = rescue_read.evidence(box, reader(), cfg, extra)
     seen = _rec_stop(keep)
     ev = rescue_read.merge(evs[0] if evs else None, ev_r)
     d2, r2 = rescue_read.decide(ev, req, cfg, catalog)
@@ -892,7 +895,7 @@ def read_all(frame, groups, req, t0):
     crops = [variant_crops(frame, g) if len(VARIANTS) > 1 else prepare_crops(frame, g, cfg) for g in groups]
     STAGE["crop_s"] = time.perf_counter() - t_c      # first outline of every box (the other 3: crop_more_s, lazily)
     order, t_skim, hits = list(range(len(groups))), None, [0] * len(groups)
-    names = [0] * len(groups)
+    names, dates, seen = [0] * len(groups), [0] * len(groups), [0] * len(groups)
     if SKIM_NAME and opts["--order"] == "skim":
         n0 = dict(LOOK_STATS)
         both = list(POOL.map(lambda i: skim_both_looked(groups[i], crops[i][0] if isinstance(crops[i], list)
@@ -902,6 +905,7 @@ def read_all(frame, groups, req, t0):
             STAGE["look_miss"] = LOOK_STATS["miss"] - n0.get("miss", 0)
         hits = [b[0] for b in both]
         dates = [b[2] for b in both]
+        seen = [b[1] for b in both]                              # the requested name seen (used for order only when few)
         few = sum(b[1] for b in both) <= max(3, len(groups) // 4)  # the name picks out a few boxes (not Task 2's 27
         if few:                                                    # Chroma): they go first and their 4 outlines are
             names = [b[1] for b in both]                           # queued at once; otherwise the numbers alone
@@ -951,6 +955,9 @@ def read_all(frame, groups, req, t0):
             LATE[i] = late["evs"]
         return d
 
+    def _extra(i):     # 14 Dec (owner: keep the speed): the extra rescue passes only for a box the skim tied to the request
+        return EXTRA_ALL or bool(seen[i] or hits[i] or dates[i])
+
     def late_round(pick, ids):
         """--rescue-late 1: the boxes of `ids` left with one source get their rescue read now (skim order); each one's
         earlier entry in `done` is replaced by the rescued decision."""
@@ -967,14 +974,14 @@ def read_all(frame, groups, req, t0):
             _prio.p = 0
             for i in todo:
                 c = crops[i][0] if isinstance(crops[i], list) else crops[i]
-                for img in rescue_read.all_inputs(c[1]):
+                for img in rescue_read.all_inputs(c[1], _extra(i)):
                     _cached_run(None, img, True, count=False)
 
         def two(i):
             keep = KEPT.get(i) if PICK_CROPS else None
             if PICK_CROPS and keep is None:
                 keep = {}
-            d = _rescue(crops[i], req, keep, LATE.pop(i), *prev[i])
+            d = _rescue(crops[i], req, keep, LATE.pop(i), *prev[i], extra=_extra(i))
             if keep:
                 KEPT[i] = keep
             return d

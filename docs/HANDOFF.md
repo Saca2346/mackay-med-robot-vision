@@ -2,6 +2,20 @@
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
 
+## 2026-12-14 (night) - Claude Code: extra rescue passes only for boxes the skim ties to the request
+
+* Owner chose (14 Dec): keep the evening fixes, recover the speed. `late_round` asks the rescue read for its 2.0x scale and
+  180-degree pass (`rescue_read.evidence(..., extra)`) only for a box whose skim saw the requested name, a requested
+  number or the requested date; the others are read as before the fixes. Each box still gets one of the two rescue
+  versions already checked against the true identity (0 wrong). `RESCUE_EXTRA_ALL=1` = every box (A/B).
+* AI PC (`gate_1214.sh`): reader on every scored set 95 of 100, 0 wrong on 2,274 pairs (same as every box). Task 3, same
+  window, twice, A (before the fixes) / B (every box) / C (gated): right 18 / 20 / 20, wrong 0 / 0 / 0; median
+  1.41-1.60 / 1.66-1.75 / 1.63-1.64 s; max 3.5-4.1 / 5.3-5.7 / 4.7-5.5 s; under 2 s 11-12 of 18 / 11-12 of 20 / 12 of 20.
+  K05 3.2-3.3 -> 0.8 s, K01 2.8-3.2 -> 2.1-2.2 s; K13 / K19 now picked at 3.0-4.3 s; K09 / K18 0.6-1.5 s slower.
+  Tasks 1-2 (C): every PICK under 1.5 s.
+* Kit setup on the owner's laptop (GeForce MX350, compute capability 6.1, 2 GB, Python 3.14): `1_SETUP.bat` took the
+  GPU build whenever nvidia-smi worked; now `kit/gpu_ok.py` (7.5+ and 6 GB+) decides (clean branch).
+
 ## 2026-12-14 (evening) - Claude Code: reader fixes - date order, along 2.0x, 180-degree pass, quarter diameters
 
 * Owner (14 Dec): go on with the reader fixes and report. `aipc_tasks.date_hit`: the skim (and the look's rescue words)

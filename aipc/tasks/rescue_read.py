@@ -157,20 +157,20 @@ def band_inputs(box):
     return out
 
 
-def along_inputs(box):
-    """-> one list of tiles per along variant (scale x as is / inverted)."""
+def along_inputs(box, extra=True):
+    """-> one list of tiles per along variant (scale x as is / inverted). extra=False: without the 14 Dec 2.0x scale."""
     if box is None or box.size == 0:
         return []
     out = []
-    for up in (ALONG_UPS_V2 if V2 else ALONG_UPS):
+    for up in (ALONG_UPS_V2 if V2 and extra else ALONG_UPS):
         f = min(up, 400.0 / min(box.shape[:2]))
         spine = cv2.resize(box, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
         out += [_tiles(spine, ALONG_RATIO), _tiles(255 - spine, ALONG_RATIO)]
     return out
 
 
-def all_inputs(box):
-    return band_inputs(box) + [t for v in along_inputs(box) for t in v]
+def all_inputs(box, extra=True):
+    return band_inputs(box) + [t for v in along_inputs(box, extra) for t in v]
 
 
 def _collect(bands, shapes, alongs, parse, cfg, mc):
@@ -196,29 +196,31 @@ def _collect(bands, shapes, alongs, parse, cfg, mc):
     return prods, D, L
 
 
-def evidence(box, reader, cfg):
+def evidence(box, reader, cfg, extra=True):
     """Request-independent evidence of the rescue read -> (Evidence, number of OCR calls).
     14 Dec, v2: a second pass on the box turned 180 degrees when the first pass left something unread - its bands when a
     size is unread (Chroma 3.5 x 36 on the Task 2 Drive photo: the large size printed across, upside down), its along
     tiles when neither a product name nor a REF was read (Ultimaster K13: REF small and upside down). Same rules over the
-    union of both passes (more reads can only add conflicts, which leave a size unread)."""
+    union of both passes (more reads can only add conflicts, which leave a size unread).
+    extra=False (14 Dec, owner: keep the speed): no 2.0x scale and no second pass - the reader asks for them only for a
+    box whose skim matches the request (aipc_tasks late_round); the rest is read as before the 14 Dec evening fixes."""
     mc = cfg["ocr"]["min_confidence"]
     parse = lambda toks: parse_identity(toks, cfg["catalog"], mc, tuple(cfg["matching"]["diameter_range_mm"]),
                                         tuple(cfg["matching"]["length_range_mm"]))
     b_in = band_inputs(box)
     bands = [_split_glued(reader.read_once(b).tokens) for b in b_in]
-    a_in = along_inputs(box)
+    a_in = along_inputs(box, extra)
     alongs = [_split_glued([t for tile in v for t in reader.read_once(tile).tokens]) for v in a_in]
     shapes = [b.shape for b in b_in]
     prods, D, L = _collect(bands, shapes, alongs, parse, cfg, mc)
     n = len(b_in) + sum(len(v) for v in a_in)
-    if V2 and V3 and box is not None and box.size:
+    if V2 and V3 and extra and box is not None and box.size:
         first = " ".join(t.text for b in bands + alongs for t in b)
         need_size, need_name = len(D) != 1 or len(L) != 1, not prods and not parse_refs(first)
         if need_size or need_name:
             flip = cv2.rotate(box, cv2.ROTATE_180)
             b2 = band_inputs(flip) if need_size else []
-            a2 = along_inputs(flip) if need_name else []
+            a2 = along_inputs(flip, extra) if need_name else []
             if PREFETCH is not None:
                 PREFETCH(b2 + [t for v in a2 for t in v])
             bands += [_split_glued(reader.read_once(b).tokens) for b in b2]
