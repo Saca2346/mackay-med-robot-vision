@@ -86,6 +86,9 @@ def numbers(text):
     return s
 
 
+_GLUED_SIZE = re.compile(r"[A-Za-z]{2,}\s?(\d{1,2}[.,]\d{1,2})\s*(?:mm)?$", re.I)   # "NEO2.75": a size at a word's end
+
+
 def is_size(text, req):
     """A token holding a requested size number and little else (no REF code, no date, at most 3 other letters: "mm",
     "x", "L")."""
@@ -191,6 +194,13 @@ def shows(text, req):
     if is_size(text, req):
         nums = numbers(text)
         out |= {k for k, v in (("d", req.diameter), ("l", req.length)) if v in nums}
+    elif req.diameter is not None and not parse_refs(text) and not find_dates(text):
+        # 14 Dec (owner): a size glued to the end of a word ("lease NEO2.75", Task 1 Drive photo) is a size print too;
+        # without this the detail crop showed only "30 mm" (display only: the PICK came from the GTIN text + REF)
+        m = _GLUED_SIZE.search(text)
+        if m:
+            v = float(m.group(1).replace(",", "."))
+            out |= {k for k, w in (("d", req.diameter), ("l", req.length)) if v == w}
     if is_ref(text, req):
         out.add("ref")
     return out
