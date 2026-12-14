@@ -28,6 +28,10 @@ from src.box_verifier import MATCH, Evidence, Identity, _find_product, parse_ide
 
 BAND_LEN, BAND_STEP, BAND_UP = 1.6, 0.6, 3.0
 ALONG_UPS, ALONG_RATIO = (1.5, 2.5), 4.0
+import os  # noqa: E402
+V3 = os.environ.get("RESCUE_V3", "1") == "1"   # 14 Dec evening fixes on (default); RESCUE_V3=0 = as f9deee5 (A/B timing)
+ALONG_UPS_V2 = (1.5, 2.0, 2.5) if V3 else (1.5, 2.5)   # 14 Dec: one more scale, so a size printed along can reach 2 agreeing variants (K19)
+PREFETCH = None                    # aipc_tasks: queues OCR inputs on the OCR processes at once (second pass, 14 Dec)
 # 13 Dec, v2 (`--rescue 2`): (a) a size the bands read NOTHING for is taken from the along variants (each variant's
 # tiles parsed together): K08's "5.50" / "12" run ALONG the spine, so a band cuts them into single digits, while every
 # along variant reads "5.5" + "12" + "2028-01-03". Exactly one value over the along variants, read by at least two
@@ -104,8 +108,9 @@ def _sizes(Db, Da, Dw, Lb, La, Lw):
     """v2: diameter and length from the strong band (b), agreeing along (a) and weak band (w) value sets (_pick). "3.0"
     read without its dot is "30": a length set that is exactly {10 x the diameter read} is dropped (close set, Sapphire
     3 x 15: an inverted band read "30"; K18: along tiles). A set with two values stays two (= not read): webcam box20,
-    K09, along {20, 9} must not become {9}."""
-    D = _pick(Db, Da, Dw)
+    K09, along {20, 9} must not become {9}. A diameter that is not a multiple of 0.25 mm is a misread and is dropped
+    (every catalogue diameter is one: 2.0 ... 5.5; the 180-degree pass read Chroma's stacked "3.5" / "36" as 3.53)."""
+    D = _pick(*({v for v in x if abs(v * 4 - round(v * 4)) < 1e-6} for x in (Db, Da, Dw)))   # 14 Dec: see below
     if len(D) == 1:
         x = next(iter(D)) * 10
         if abs(x - round(x)) < 1e-6:
@@ -152,33 +157,27 @@ def band_inputs(box):
     return out
 
 
-def along_inputs(box):
-    """-> one list of tiles per along variant (scale x as is / inverted)."""
+def along_inputs(box, extra=True):
+    """-> one list of tiles per along variant (scale x as is / inverted). extra=False: without the 14 Dec 2.0x scale."""
     if box is None or box.size == 0:
         return []
     out = []
-    for up in ALONG_UPS:
+    for up in (ALONG_UPS_V2 if V2 and extra else ALONG_UPS):
         f = min(up, 400.0 / min(box.shape[:2]))
         spine = cv2.resize(box, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
         out += [_tiles(spine, ALONG_RATIO), _tiles(255 - spine, ALONG_RATIO)]
     return out
 
 
-def all_inputs(box):
-    return band_inputs(box) + [t for v in along_inputs(box) for t in v]
+def all_inputs(box, extra=True):
+    return band_inputs(box) + [t for v in along_inputs(box, extra) for t in v]
 
 
-def evidence(box, reader, cfg):
-    """Request-independent evidence of the rescue read -> (Evidence, number of OCR calls)."""
-    mc = cfg["ocr"]["min_confidence"]
-    parse = lambda toks: parse_identity(toks, cfg["catalog"], mc, tuple(cfg["matching"]["diameter_range_mm"]),
-                                        tuple(cfg["matching"]["length_range_mm"]))
-    bands = [_split_glued(reader.read_once(b).tokens) for b in band_inputs(box)]
-    alongs = [_split_glued([t for tile in v for t in reader.read_once(tile).tokens]) for v in along_inputs(box)]
+def _collect(bands, shapes, alongs, parse, cfg, mc):
+    """The products and sizes read over the bands and along variants (see evidence) -> (prods, D, L)."""
     ids = [parse(t) for t in bands]
     prods = {i.product for i in ids if i.product_ok and i.product}
     if V2:      # sizes of the bands only from wide ACROSS tokens away from the band's ends (_across)
-        shapes = [b.shape for b in band_inputs(box)]
         ids = [parse(_across(t, sh)) for t, sh in zip(bands, shapes)]
         idw = [parse(_across(t, sh, weak=True)) for t, sh in zip(bands, shapes)]
     for toks in alongs:
@@ -194,6 +193,41 @@ def evidence(box, reader, cfg):
         Dw = {i.diameter for i in idw if i.diameter_ok and i.diameter is not None}
         Lw = {i.length for i in idw if i.length_ok and i.length is not None}
         D, L = _sizes(D, Da, Dw, L, La, Lw)
+    return prods, D, L
+
+
+def evidence(box, reader, cfg, extra=True):
+    """Request-independent evidence of the rescue read -> (Evidence, number of OCR calls).
+    14 Dec, v2: a second pass on the box turned 180 degrees when the first pass left something unread - its bands when a
+    size is unread (Chroma 3.5 x 36 on the Task 2 Drive photo: the large size printed across, upside down), its along
+    tiles when neither a product name nor a REF was read (Ultimaster K13: REF small and upside down). Same rules over the
+    union of both passes (more reads can only add conflicts, which leave a size unread).
+    extra=False (14 Dec, owner: keep the speed): no 2.0x scale and no second pass - the reader asks for them only for a
+    box whose skim matches the request (aipc_tasks late_round); the rest is read as before the 14 Dec evening fixes."""
+    mc = cfg["ocr"]["min_confidence"]
+    parse = lambda toks: parse_identity(toks, cfg["catalog"], mc, tuple(cfg["matching"]["diameter_range_mm"]),
+                                        tuple(cfg["matching"]["length_range_mm"]))
+    b_in = band_inputs(box)
+    bands = [_split_glued(reader.read_once(b).tokens) for b in b_in]
+    a_in = along_inputs(box, extra)
+    alongs = [_split_glued([t for tile in v for t in reader.read_once(tile).tokens]) for v in a_in]
+    shapes = [b.shape for b in b_in]
+    prods, D, L = _collect(bands, shapes, alongs, parse, cfg, mc)
+    n = len(b_in) + sum(len(v) for v in a_in)
+    if V2 and V3 and extra and box is not None and box.size:
+        first = " ".join(t.text for b in bands + alongs for t in b)
+        need_size, need_name = len(D) != 1 or len(L) != 1, not prods and not parse_refs(first)
+        if need_size or need_name:
+            flip = cv2.rotate(box, cv2.ROTATE_180)
+            b2 = band_inputs(flip) if need_size else []
+            a2 = along_inputs(flip, extra) if need_name else []
+            if PREFETCH is not None:
+                PREFETCH(b2 + [t for v in a2 for t in v])
+            bands += [_split_glued(reader.read_once(b).tokens) for b in b2]
+            shapes += [b.shape for b in b2]
+            alongs += [_split_glued([t for tile in v for t in reader.read_once(tile).tokens]) for v in a2]
+            prods, D, L = _collect(bands, shapes, alongs, parse, cfg, mc)
+            n += len(b2) + sum(len(v) for v in a2)
     toks = [t for b in bands for t in b] + [t for a in alongs for t in a]
     text = " ".join(t.text for t in toks)
     ident = Identity(text=text[:400], notes=["rescue read (bands + along tiles)"])
@@ -208,7 +242,7 @@ def evidence(box, reader, cfg):
     sure = " ".join(t.text for t in toks if t.conf >= mc)
     ev = Evidence(text=ident if toks else None, refs=parse_refs(text), ref_hints=parse_ref_hints(text),
                   codes=find_gtins_in_text(text), dates=tuple(sorted(set(find_dates(sure)))), spine=text[:400])
-    return ev, len(bands) + sum(len(v) for v in along_inputs(box))
+    return ev, n
 
 
 def merge(a, b):
@@ -262,4 +296,5 @@ def skim_words(ev):
         out += [t.product or "" if t.product_ok else ""]
         out += [f"{t.diameter:g}" if t.diameter_ok else "", f"{t.length:g}" if t.length_ok else ""]
     out += [r.text for r in ev.refs]
+    out += [d.isoformat() for d in (ev.dates or ())]       # 14 Dec: the dated Sled Bag first (aipc_tasks.date_hit)
     return " ".join(w for w in out if w)

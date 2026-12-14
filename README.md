@@ -72,11 +72,11 @@ reads the boxes the skim points at first, stops at the first PICK, and reads a b
 
 ## Results (14 Dec 2026, lab AI PC, replays of real photos and webcam stills)
 
-* 93 of 100 requested boxes picked, **0 wrong boxes** in 2,274 request x box pairs; every product not on the shelf
-  answered "not on the shelf".
-* Task 3 shelf (41 requests): PICK median 1.45 s, max 3.9 s; Tasks 1-2 photos under 1.3 s.
+* 95 of 100 requested boxes picked, **0 wrong boxes** in 2,274 request x box pairs; every product not on the shelf
+  answered "not on the shelf". Task 3 shelf: 20 of 20.
+* Task 3 shelf (41 requests): PICK median 1.6 s, max 4.7-5.5 s, 12 of 20 under 2 s; Tasks 1-2 photos under 1.5 s.
 * Rescue read checked against the true identity of 1,040 box reads: 0 wrong identities.
-* Not reached yet: recall above 95 % and every PICK under 2 s.
+* Not reached yet: recall above 95 % and every PICK under 2 s (the boxes found only by the rescue read take 3-5.5 s).
 
 Full history of the work (experiments, measurements, earlier tools for the webcam / RealSense tests on the laptop): branch
 `claude/aipc-rescue-20261213` and `main`.
