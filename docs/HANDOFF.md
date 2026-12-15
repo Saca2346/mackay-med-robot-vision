@@ -4,6 +4,16 @@ Newest entry first. One entry per finished piece of work: date, who, what change
 The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` in the tag
 `archive/aipc-rescue-20261213` (the branch of that name was deleted on 15 Dec; `git show archive/aipc-rescue-20261213:docs/HANDOFF.md`).
 
+## 2026-12-15 (evening) - Claude Code (laptop session): kit check tests that the OCR really runs on the GPU
+
+* ec9f89d: `kit/ocr_gpu_check.py`, run by `check_kit.py` with a GPU after the OCR models are in place: loads the OCR as
+  the kit's OCR processes do (no torch), reads one drawn size text, checks every onnxruntime session is on
+  `CUDAExecutionProvider`; else `WRONG  OCR not on the GPU` + the fix per OS, not KIT READY (the silent CPU fallback of
+  12d53b0 no longer passes).
+* Tested on Ubuntu 24.04 + RTX A5000 (a scratch clone, used only as a Linux test machine): KIT READY with `OCR sessions
+  3, on the GPU 3; one read 10 ms`; `CUDA_VISIBLE_DEVICES=` -> exit 2 (`on the GPU 0`); `pytest tests -q` 491 passed;
+  the 6 examples (at e85763a) all right. Not tested: the new check on a Windows GPU.
+
 ## 2026-12-15 (afternoon) - Claude Code: fully local kit, API for other programs, live view, no cuDNN error boxes
 
 * Owner (15 Dec): the repository must run on any desktop on its own, without the AI PC (no SSH / remote), and be easy to
