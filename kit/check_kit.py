@@ -79,7 +79,7 @@ try:
     gpu = usable_gpu()
     print("device   " + (f"NVIDIA GPU {gpu} (as on the AI PC)" if gpu else "CPU (same decisions as the AI PC, slower)"))
 except Exception:  # noqa: BLE001
-    pass
+    gpu = None
 try:  # 15 Dec: the OCR models from the repository (models/ocr), not a download: every run works offline
     from ocr_models import ensure
     for name in ensure():
@@ -91,5 +91,23 @@ try:  # 15 Dec: the OCR models from the repository (models/ocr), not a download:
 except Exception as e:  # noqa: BLE001
     print(f"MISSING  text reader models: {type(e).__name__}: {e}")
     ok = False
+# 15 Dec (desktop, RTX 5060 Ti): the OCR quietly ran on the CPU (no CUDA 12 DLLs, then one cuDNN DLL not loaded) while
+# this check said KIT READY. With a GPU, load the OCR as the kit's OCR processes do and check where it really runs.
+if gpu and ok:
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr_gpu_check.py")],
+                       capture_output=True, text=True, errors="replace")
+    last = (r.stdout.strip().splitlines() or ["no output: " + r.stderr.strip()[-300:]])[-1]
+    if r.returncode == 0:
+        print(f"OK       OCR on the GPU ({last})")
+    else:
+        print(f"WRONG    OCR not on the GPU ({last})")
+        if os.name == "nt":
+            print('         Fix: venv\\Scripts\\pip install "onnxruntime-gpu[cuda,cudnn]==1.23.2", then run this check again.')
+        else:
+            print("         Fix: the CUDA 12 and cuDNN 9 runtime libraries (as on the AI PC, e.g. NVIDIA's apt packages "
+                  "cuda-libraries-12-8 and libcudnn9-cuda-12), then run this check again.")
+        print("         Until then the kit runs with the same decisions, only 2-3x slower per PICK.")
+        ok = False
 print("\nKIT READY - try 2_RUN_EXAMPLES.bat" if ok else "\nSOMETHING IS MISSING - see the lines above (model files: kit/README.md)")
 sys.exit(0 if ok else 1)
