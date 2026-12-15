@@ -7,11 +7,16 @@ __pycache__/
 # hasil uji, rekaman, log (besar)
 results/
 
-# model dan bobot (besar; sudah ada di server)
-models/
+# model and weights: only the files the reader runs (owner, 15 Dec 2026: public repository, models included)
+models/*
 *.pt
 *.onnx
 *.engine
+!models/box_y26_maxB.pt
+!aipc/det/weights/refiner.pt
+# the text reader's three ONNX files (15 Dec 2026: their download host was unreachable; kit/ocr_models.py)
+!models/ocr/
+!models/ocr/*.onnx
 
 # data rumah sakit: foto punggung kotak, bukti GTIN, inventaris asli
 data/rak/punggung/
@@ -26,3 +31,10 @@ data/gtin_evidence/
 
 # box list built from the inventory (hospital data)
 data/rak/box_list*
+
+# team kit (kit/README.md): venv, run outputs and the example photos stay out of Git
+kit/venv/
+kit/output/
+kit/example_photos/
+README_TEAM_FILES.txt
+aipc/tasks/out/

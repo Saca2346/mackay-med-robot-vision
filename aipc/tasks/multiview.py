@@ -11,6 +11,7 @@ merge_iou or its centre inside it). merge_iou 0.3. Same interface as src.box_det
 with all labels of the later views; aipc_tasks --alt-views 1 reads them as extra outlines of that box (rd_va vs rd_vb:
 the 544 and the 1280 outlines of the same box read different size labels, each one green where the other was held).
 """
+import os
 import time
 
 import cv2
@@ -45,7 +46,7 @@ class MultiDetector:
             imgsz = [int(x) for x in size.split("x")] if "x" in size else int(size)
             key = (w, size)
             if key not in cache:
-                cache[key] = BoxDetector(w, task, imgsz, "0", conf, iou, classes, fixed_input=isinstance(imgsz, list))
+                cache[key] = BoxDetector(w, task, imgsz, os.environ.get("KIT_DET_DEVICE", "0"), conf, iou, classes, fixed_input=isinstance(imgsz, list))
             self.views.append((cache[key], float(deg)))
 
     def detect(self, frame):

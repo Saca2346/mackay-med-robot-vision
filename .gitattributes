@@ -1,0 +1,3 @@
+# Windows batch files always check out with CRLF (AGENTS.md), whatever core.autocrlf says
+*.bat text eol=crlf
+*.sh text eol=lf

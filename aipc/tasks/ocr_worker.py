@@ -44,12 +44,36 @@ def _variant_params(code_dir):
                                  "Rec.rec_keys_path": os.path.join(m, "v5_en_dict.txt")})}
 
 
+def _cudnn_sublibs():
+    """15 Dec (desktop, RTX 5060 Ti, Windows): onnxruntime-gpu 1.23.2 with cuDNN 9.29 from pip (nvidia-cudnn-cu12).
+    preload_dlls() loads only the cuDNN DLLs it knows; cuDNN then cannot find cudnn_engines_tensor_ir64_9.dll
+    (CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED) and the OCR falls back to the CPU without an error. Loading every cuDNN DLL
+    of that folder here puts the OCR on the GPU (text finder 120 -> 5 ms). Only in the OCR processes: no torch in them."""
+    if os.name != "nt":
+        return
+    import ctypes
+    import glob
+    import sysconfig
+    k32 = ctypes.windll.kernel32
+    old = k32.SetErrorMode(0x0001)   # SEM_FAILCRITICALERRORS: a DLL that fails is skipped, no Windows error box
+    try:
+        for f in sorted(glob.glob(os.path.join(sysconfig.get_paths()["purelib"], "nvidia", "cudnn", "bin", "cudnn*.dll"))):
+            try:
+                ctypes.WinDLL(f)
+            except OSError:
+                pass
+    finally:
+        k32.SetErrorMode(old)
+
+
 def init(code_dir, device="cuda", threads=2, cls_cpu=False, variant=None):
     global _R
     sys.path.insert(0, code_dir)
     os.chdir(code_dir)
     import onnxruntime
     onnxruntime.preload_dlls()
+    if device == "cuda":
+        _cudnn_sublibs()
     import rapidocr
     variant = variant or os.environ.get("OCR_VARIANT", "v6s")   # 9 Dec: the second reader's pool passes its own
     extra = _variant_params(code_dir).get(variant, {})
