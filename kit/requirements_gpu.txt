@@ -5,6 +5,10 @@ ultralytics==8.4.163
 opencv-python==5.0.0.93
 numpy==2.5.4
 onnxruntime-gpu==1.23.2
+# Windows: the CUDA 12 + cuDNN 9 DLLs for the OCR (about 1.6 GB; torch cu130 brings CUDA 13 only). Without them the OCR
+# falls back to the CPU: 15 Dec, RTX 5060 Ti, PICK 3.2-5.2 s -> 1.2-2.1 s, same decisions (kit RAM 3 -> 10 GB).
+# Linux uses the system CUDA 12 as on the AI PC (nvidia-*-cu12 next to torch's cu13 packages is not tested there).
+onnxruntime-gpu[cuda,cudnn]==1.23.2; sys_platform == "win32"
 rapidocr==3.9.2
 PyYAML==6.0.3
 shapely==2.1.2
