@@ -26,10 +26,11 @@ This branch (`claude/clean-model-20261214`) holds only the reader and the run ki
 
 ## Repository hygiene
 
-* Owner's decision 14 Dec 2026: the repository is private and holds the two model files `models/box_y26_maxB.pt` and
-  `aipc/det/weights/refiner.pt`. Never commit photos, videos, inventory files or other hospital data, serial numbers,
-  passwords or tokens (see `.gitignore`); they stay on the lab server and the team Drive. If the repository is ever made
-  public again, the model files must be removed from its history first.
+* Owner's decision 15 Dec 2026 (replaces the one of 14 Dec): the repository is **public**, with its full history, and
+  holds the model files `models/box_y26_maxB.pt`, `aipc/det/weights/refiner.pt` and the text reader's `models/ocr/`, so
+  that anyone can run it on their own desktop without an invitation. Everything committed is public: never commit
+  photos, videos, inventory files or other hospital data, serial numbers, server addresses or user names, passwords or
+  tokens (see `.gitignore`); they stay on the lab server and the team Drive.
 * Code, comments, docs and screen texts are in English. Keep `.bat` files ASCII with CRLF line endings; inside `.bat` use
   labels and `goto` instead of `( ... )` blocks that read `%VAR%` set in the same block.
 * Run `python -m pytest tests -q` (with the kit's venv) before handing work over; all tests must pass.

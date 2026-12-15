@@ -29,6 +29,10 @@ The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md
   25 photos of products outside the 14-product catalogue.
 * CPU only (GPU hidden, `CUDA_VISIBLE_DEVICES=-1`): the 6 examples right, PICK 3.5-5.5 s. Not tested: a CPU-only
   install (`requirements.txt`), Linux and macOS with these changes.
+* Fresh clone from GitHub (02b6e59) into another folder: 491 passed, model hashes as `check_kit.py`, examples right.
+* Owner's decision (15 Dec, asked with the findings): the repository made **public as it is**, full history and model
+  files included (replaces the 14 Dec rule in `AGENTS.md`). Told before: the history of `main`, the archive tag and
+  PRs #1-#5 holds the lab server's address and SSH user name (not in this branch's files); PR refs keep old commits.
 
 ## 2026-12-15 - Claude Code: kit on a second Windows desktop (RTX 5060 Ti); GPU OCR on Windows; live monitor
 

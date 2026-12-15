@@ -7,7 +7,7 @@ __pycache__/
 # hasil uji, rekaman, log (besar)
 results/
 
-# model and weights: only the two files the reader runs (owner, 14 Dec 2026: the repository is private)
+# model and weights: only the files the reader runs (owner, 15 Dec 2026: public repository, models included)
 models/*
 *.pt
 *.onnx

@@ -15,7 +15,7 @@ cd mackay
 git checkout claude/clean-model-20261214
 ```
 
-The repository is private: you need to be added to it on GitHub (ask Saca). Use a short folder such as `C:\mackay`:
+The repository is public: anyone can clone it, no GitHub account or invitation needed. Use a short folder such as `C:\mackay`:
 PyTorch installs files with very long names and Windows stops at 260 characters per path.
 
 The model files come with the clone (`models/box_y26_maxB.pt`, `aipc/det/weights/refiner.pt`). The example photos are
