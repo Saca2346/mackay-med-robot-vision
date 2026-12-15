@@ -4,6 +4,15 @@ Newest entry first. One entry per finished piece of work: date, who, what change
 The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` in the tag
 `archive/aipc-rescue-20261213` (the branch of that name was deleted on 15 Dec; `git show archive/aipc-rescue-20261213:docs/HANDOFF.md`).
 
+## 2026-12-15 (evening) - Claude Code (desktop session): license AGPL-3.0
+
+* Owner (15 Dec): the public repository is under the GNU AGPL-3.0 (`LICENSE`, the FSF text): the detector is trained and
+  run with Ultralytics YOLO (AGPL-3.0). README: License section with the third-party parts (PP-OCR models Apache-2.0);
+  the HTTP API's `/health` gives `license` and `source` (AGPL section 13). Hospital data is not covered (not in Git).
+* Tested on the Windows desktop (RTX 5060 Ti) after rebasing on ec9f89d / 93658ed: 491 passed; `check_kit.py` KIT
+  READY with the new GPU OCR check (`OCR sessions 3, on the GPU 3; one read 17 ms`), so that check also passes on a
+  Windows GPU.
+
 ## 2026-12-15 (evening) - Claude Code (laptop session): kit check tests that the OCR really runs on the GPU
 
 * ec9f89d: `kit/ocr_gpu_check.py`, run by `check_kit.py` with a GPU after the OCR models are in place: loads the OCR as
