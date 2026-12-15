@@ -36,6 +36,7 @@ import time
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SOURCE = "https://github.com/Saca2346/mackay-med-robot-vision"   # AGPL-3.0 (LICENSE); a changed copy: put its own source
 _ACTIVE = None
 
 
@@ -279,7 +280,8 @@ def serve(v, host="127.0.0.1", port=8765):
         def do_GET(self):  # noqa: N802 - http.server's name
             if self.path.rstrip("/") == "/health":
                 return self._send(200, {"ok": True, "device": v.device, "ocr_processes": v.procs,
-                                        "model_load_s": round(v.load_s, 1)})
+                                        "model_load_s": round(v.load_s, 1), "license": "AGPL-3.0",
+                                        "source": SOURCE})   # AGPL section 13: network users can get the source
             return self._send(404, {"error": "GET /health or POST /pick"})
 
         def do_POST(self):  # noqa: N802

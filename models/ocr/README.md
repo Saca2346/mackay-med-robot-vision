@@ -12,4 +12,4 @@ it); RapidOCR then finds them as already downloaded.
 | `ch_ppocr_mobile_v2.0_cls_mobile.onnx` | PP-OCR text direction classifier | `e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c` |
 
 Source: PaddleOCR (PaddlePaddle) models converted to ONNX by RapidAI / RapidOCR, both Apache License 2.0
-(https://github.com/PaddlePaddle/PaddleOCR, https://github.com/RapidAI/RapidOCR). Not changed.
+(<https://github.com/PaddlePaddle/PaddleOCR>, <https://github.com/RapidAI/RapidOCR>). Not changed.

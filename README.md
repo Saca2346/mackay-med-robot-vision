@@ -88,3 +88,27 @@ reads the boxes the skim points at first, stops at the first PICK, and reads a b
 
 Full history of the work (experiments, measurements, earlier tools for the webcam / RealSense tests on the laptop): branch
 `main` and the tag `archive/aipc-rescue-20261213`.
+
+## License
+
+Copyright (C) 2026 Saca Setya Wardana and the contributors of this repository.
+
+This program, including the trained model files in `models/` and `aipc/det/weights/`, is free software under the
+**GNU Affero General Public License v3.0** (`LICENSE`): you may use, change and share it, provided that what you share,
+or offer to others over a network (for example the HTTP API of `kit/vision_api.py`), is also under the AGPL-3.0 with its
+source code available. It comes without any warranty. It is not a medical device.
+
+The AGPL-3.0 follows from the box detector: it is trained and run with Ultralytics YOLO, which is AGPL-3.0
+(<https://www.ultralytics.com/license>; Ultralytics sells an Enterprise License for closed use).
+
+Third-party parts:
+
+| Part | License | Where |
+| --- | --- | --- |
+| Ultralytics YOLO (detector framework) | AGPL-3.0 | installed by pip (`kit/requirements*.txt`) |
+| PP-OCRv6 small + direction classifier (PaddleOCR, ONNX by RapidOCR) | Apache-2.0 | `models/ocr/` (unchanged; `models/ocr/README.md`) |
+| RapidOCR, ONNX Runtime, OpenCV, Shapely | Apache-2.0 / MIT / Apache-2.0 / BSD-3-Clause | installed by pip |
+| PyTorch, torchvision, NumPy | BSD-3-Clause | installed by pip |
+| PyYAML / Pillow / zxing-cpp | MIT / MIT-CMU / Apache-2.0 | installed by pip |
+
+Photos and other hospital data are not part of the repository and not covered by this license.

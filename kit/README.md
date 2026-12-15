@@ -114,7 +114,7 @@ Any language, over HTTP (`kit\7_API_SERVER.bat`, or `kit/venv/bin/python kit/vis
 
 | Call | Body / answer |
 | --- | --- |
-| `GET http://127.0.0.1:8765/health` | `{"ok": true, "device": "...", "ocr_processes": 6}` |
+| `GET http://127.0.0.1:8765/health` | `{"ok": true, "device": "...", "ocr_processes": 6, "license": "AGPL-3.0", "source": "<repository URL>"}` |
 | `POST http://127.0.0.1:8765/pick` | `{"image_path": "C:/photos/shelf.jpg"` or `"image_b64": "<jpg/png, base64>", "request": "angiolite 4 x 19", "webcam": false}`; optional `"depth_path"` (`.npy`, metres) + `"intrinsics": [fx, fy, cx, cy]`, `"out"` (folder for result.json, preview, crops) -> the `result.json` dictionary; 400 with `{"error": ...}` for a bad call |
 
 ```bat
