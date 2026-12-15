@@ -4,7 +4,7 @@ Vision module of the NSTC x Mackay medicine-box robot. A photo of a shelf and a 
 `permanent sled bag 2029-03-24`) go in; out comes the one box to pick, verified, with its outline, the brand / detail /
 barcode crops and the grasp data for the arm. If the requested box cannot be verified, nothing is picked.
 
-This branch holds only what the model needs to run, on the lab AI PC or on any desktop that meets the minimum
+The repository holds only what the model needs to run, on the lab AI PC or on any desktop that meets the minimum
 specification below.
 
 ## What is in the repository
@@ -47,8 +47,10 @@ Without a GPU, or with an older one, the kit runs on the CPU with the same decis
 ```text
 git clone https://github.com/Saca2346/mackay-med-robot-vision.git mackay
 cd mackay
-git checkout claude/clean-model-20261214
 ```
+
+The default branch `main` is the one to use (no account needed: the repository is public). A clone made earlier on
+`claude/clean-model-20261214` moves over with `git checkout main` and `git pull`.
 
 Use a short folder such as `C:\mackay` on Windows (PyTorch file names are long). Put the example photos from the team
 Drive into `kit/example_photos/`. Then:
@@ -87,7 +89,7 @@ reads the boxes the skim points at first, stops at the first PICK, and reads a b
 * Not reached yet: recall above 95 % and every PICK under 2 s (the boxes found only by the rescue read take 3-5.5 s).
 
 Full history of the work (experiments, measurements, earlier tools for the webcam / RealSense tests on the laptop): the
-tags `archive/main-20261215` (the research tree before this branch was merged into `main`) and
+tags `archive/main-20261215` (the research tree before the trimmed reader was merged into `main`) and
 `archive/aipc-rescue-20261213`; all of it stays in the Git history of `main`.
 
 ## License

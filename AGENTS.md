@@ -2,7 +2,8 @@
 
 Project: vision module of the Mackay / NSTC medicine-box robot. A shelf photo goes in; the reader finds the medicine boxes
 (YOLO26s-OBB), reads them (OCR, REF code, GTIN text, printed date) and tells the robot which box to pick.
-This branch (`claude/clean-model-20261214`) holds only the reader and the run kit; the full history is on `main`.
+`main` (the default branch since 15 Dec 2026) holds only the reader and the run kit; the research tree before that is the
+tag `archive/main-20261215` and stays in the Git history.
 
 ## Safety rules (never change without the project owner's written decision)
 
@@ -54,4 +55,4 @@ This branch (`claude/clean-model-20261214`) holds only the reader and the run ki
 | `scripts/test_webcam_box.py` | box / label grouping used by the reader (the laptop live tools are on `main`) |
 | `models/` | the box detector `box_y26_maxB.pt` |
 | `tests/` | automated tests (pytest) |
-| `docs/HANDOFF.md` | coordination log for this branch |
+| `docs/HANDOFF.md` | coordination log of the repository |

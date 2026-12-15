@@ -13,7 +13,8 @@ The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md
   READY with the new GPU OCR check (`OCR sessions 3, on the GPU 3; one read 17 ms`), so that check also passes on a
   Windows GPU.
 * Owner (15 Dec): PR #5 (this branch) merged into `main`. `main` before the merge (384 files, the research tree) is the
-  tag `archive/main-20261215`.
+  tag `archive/main-20261215`. `main` is now the default branch; README, kit/README and AGENTS.md clone `main` (no
+  checkout of `claude/clean-model-20261214`, which stays for clones made before).
 
 ## 2026-12-15 (evening) - Claude Code (laptop session): kit check tests that the OCR really runs on the GPU
 

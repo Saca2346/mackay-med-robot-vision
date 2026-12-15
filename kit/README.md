@@ -12,10 +12,11 @@ memory). This one searches only for the requested box and uses 6 OCR processes (
 cd C:\
 git clone https://github.com/Saca2346/mackay-med-robot-vision.git mackay
 cd mackay
-git checkout claude/clean-model-20261214
 ```
 
-The repository is public: anyone can clone it, no GitHub account or invitation needed. Use a short folder such as `C:\mackay`:
+The repository is public: anyone can clone it, no GitHub account or invitation needed. The clone is on `main`, the
+default branch; a clone made before 15 Dec on `claude/clean-model-20261214` moves over with `git checkout main` and
+`git pull` (keep `kit\venv` and `kit\example_photos`: Git does not touch them). Use a short folder such as `C:\mackay`:
 PyTorch installs files with very long names and Windows stops at 260 characters per path.
 
 The model files come with the clone (`models/box_y26_maxB.pt`, `aipc/det/weights/refiner.pt`). The example photos are
