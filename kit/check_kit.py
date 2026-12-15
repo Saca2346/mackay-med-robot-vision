@@ -80,5 +80,16 @@ try:
     print("device   " + (f"NVIDIA GPU {gpu} (as on the AI PC)" if gpu else "CPU (same decisions as the AI PC, slower)"))
 except Exception:  # noqa: BLE001
     pass
+try:  # 15 Dec: the OCR models from the repository (models/ocr), not a download: every run works offline
+    from ocr_models import ensure
+    for name in ensure():
+        print(f"OK       copied models/ocr/{name} into the rapidocr package")
+    sys.path.insert(0, KIT)
+    from src.box_ocr import SizeTextReader
+    SizeTextReader(backend="onnxruntime")
+    print("OK       text reader models (PP-OCRv6 small) on this PC: the kit runs offline from now on")
+except Exception as e:  # noqa: BLE001
+    print(f"MISSING  text reader models: {type(e).__name__}: {e}")
+    ok = False
 print("\nKIT READY - try 2_RUN_EXAMPLES.bat" if ok else "\nSOMETHING IS MISSING - see the lines above (model files: kit/README.md)")
 sys.exit(0 if ok else 1)

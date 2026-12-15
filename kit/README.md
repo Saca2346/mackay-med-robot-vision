@@ -1,6 +1,7 @@
 # Mackay vision kit: run the AI PC reader on your own PC
 
-The kit runs the same reader as the lab AI PC (`aipc/tasks`, owner defaults of 14 Dec 2026) on a photo and a request,
+Everything runs on your own computer: no AI PC, SSH, remote server or internet connection is needed after setup (the
+models, the text reader's included, are in the repository). The kit runs the same reader as the lab AI PC (`aipc/tasks`, owner defaults of 14 Dec 2026) on a photo and a request,
 and writes the PICK, its outline, the brand / detail / barcode crops and the grasp data for the arm. It replaces the
 `Mackay_Vision_Complete` zip of 9 Dec: that one still read every box with 12 OCR processes (up to about 20 GB of GPU
 memory). This one searches only for the requested box and uses 6 OCR processes (about 7-9 GB, see below).
@@ -42,6 +43,8 @@ The last line must be `KIT READY`.
 | Your photo | `kit\3_RUN.bat photo.jpg "angiolite 4 x 19"` (add `--webcam` for a shelf webcam still) |
 | Boxes only (step 1) | `kit\4_DETECT_ONLY.bat photo.jpg` |
 | With depth for the grasp | `kit\3_RUN.bat photo.jpg "request" --depth depth.npy --intrinsics fx,fy,cx,cy` |
+| Live view in a window | `kit\6_LIVE_VIEW.bat` (the 6 photos) or `kit\6_LIVE_VIEW.bat --drive FOLDER` (product photos `main__*.jpg`, the request found from the file name): the read live, then the green PICK alone, then a slow replay of each step (detect, skim, read, decide, grasp) beside CPU / GPU / RAM graphs; keys `n` next, space pause, `q` stop; `session.mp4` + PNGs in `kit\output\live_view_<time>\` |
+| For other programs | `kit\7_API_SERVER.bat`: the models load once, then JSON over HTTP (section 6) |
 | With a live resource monitor | `kit\5_MONITOR.bat` (the 6 photos, checked) or `kit\5_MONITOR.bat photo.jpg "request"`: CPU, RAM, GPU, GPU memory every 0.5 s, a summary per photo, `resources.png` + `samples.csv` in `kit\output\live_<time>\` |
 
 Expected on the examples: Task 1 Drive photo PICK box 1, Task 1 mentor's photo PICK box 4, Task 2 Drive photo PICK box
@@ -85,3 +88,43 @@ has one, and that product + size unique on the shelf. The reader only reads the 
 others), reads the rest when nothing is found, stops at the first PICK, and reads a box left with one source once more
 ("rescue read") before giving up. `--classic` runs the reader as before 13 Dec (two sources only, every box read).
 Details: `docs/HANDOFF.md`, `aipc/tasks/final_1208.py`, `AGENTS.md`.
+
+## 6. Use it from other programs (integration)
+
+`kit/run.py` loads the models for every photo (5-40 s). A program that asks many times (the robot, a GUI, a test bench)
+keeps one reader loaded with `kit/vision_api.py`; `run.py` itself runs on the same code, so the result is the same JSON
+as `result.json`.
+
+Python (on Windows keep the calls under `if __name__ == "__main__":`: the OCR processes re-import the main script):
+
+```python
+import sys; sys.path.insert(0, r"C:\mackay\kit")
+from vision_api import Vision
+
+if __name__ == "__main__":
+    v = Vision()                                     # device="auto" | "cuda" | "cpu", procs=0 (kit default)
+    r = v.pick("shelf.jpg", "angiolite 4 x 19", webcam=True)        # a path or a BGR numpy image
+    if r["decision"] == "PICK":
+        print(r["pick"]["box"], r["pick"]["obb"], r["grasp"]["center_px"], r["grasp"]["angle_deg"])
+    r = v.pick(frame, "chroma 2.75 x 33", depth=depth_m, intrinsics=[fx, fy, cx, cy], out="run1")  # + xyz, files
+    v.close()
+```
+
+Any language, over HTTP (`kit\7_API_SERVER.bat`, or `kit/venv/bin/python kit/vision_api.py serve` on Linux):
+
+| Call | Body / answer |
+| --- | --- |
+| `GET http://127.0.0.1:8765/health` | `{"ok": true, "device": "...", "ocr_processes": 6}` |
+| `POST http://127.0.0.1:8765/pick` | `{"image_path": "C:/photos/shelf.jpg"` or `"image_b64": "<jpg/png, base64>", "request": "angiolite 4 x 19", "webcam": false}`; optional `"depth_path"` (`.npy`, metres) + `"intrinsics": [fx, fy, cx, cy]`, `"out"` (folder for result.json, preview, crops) -> the `result.json` dictionary; 400 with `{"error": ...}` for a bad call |
+
+```bat
+curl -s -X POST http://127.0.0.1:8765/pick -H "Content-Type: application/json" -d "{\"image_path\": \"C:/mackay/kit/example_photos/task3_shelf_K10.png\", \"request\": \"angiolite 4 x 19\", \"webcam\": true}"
+```
+
+The server answers one request at a time (others wait) and listens on this computer only; `--host 0.0.0.0` opens it
+to the local network (no login: a trusted network only), `--port` changes the port. Measured 15 Dec (RTX 5060 Ti):
+models loaded once in 7 s, then 0.8-1.5 s per PICK; the 6 examples the same as with `run.py`.
+
+Fields of the answer: `decision` (`PICK` / `no box verified`), `pick` (`box`, `bbox`, `obb` corners, `drawn_outline`,
+`time_s`, `reason`, `crops`), `grasp` (`center_px`, `angle_deg`, spine size, `no_grip_px`, with depth `xyz_m`,
+normal and point cloud; `docs/GRASP_OUTPUT.md`), `boxes` (every box with its decision), `time_s`, `device`.

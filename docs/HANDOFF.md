@@ -1,7 +1,34 @@
 # Handoff log (Claude Code, Codex, people)
 
 Newest entry first. One entry per finished piece of work: date, who, what changed, how it was tested, what is open.
-The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` on `claude/aipc-rescue-20261213`.
+The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` in the tag
+`archive/aipc-rescue-20261213` (the branch of that name was deleted on 15 Dec; `git show archive/aipc-rescue-20261213:docs/HANDOFF.md`).
+
+## 2026-12-15 (afternoon) - Claude Code: fully local kit, API for other programs, live view, no cuDNN error boxes
+
+* Owner (15 Dec): the repository must run on any desktop on its own, without the AI PC (no SSH / remote), and be easy to
+  integrate. Old branches deleted: `claude/live-webcam-calibration-20261023` and `claude/sync-20261014` (merged, nothing
+  unique), `claude/aipc-rescue-20261213` (its code is identical here; kept as tag `archive/aipc-rescue-20261213`).
+  Remaining: `main` (full history, base of PR #5) and this branch.
+* Windows, torch cu130 + pip cuDNN 9 (12d53b0): the main process loaded the pip cuDNN beside torch's own and Windows
+  showed 4 "entry point not found" boxes (`cudnn_engines_*`, `cudnn_heuristic`, `cudnn_adv`). `aipc_tasks.py` now
+  preloads only the CUDA 12 DLLs when torch is already loaded on Windows; `ocr_worker._cudnn_sublibs` loads with
+  `SetErrorMode(SEM_FAILCRITICALERRORS)`. Tested: no box and no "Failed to load" line; OCR still on the GPU (PICK 1.1-1.5 s).
+* `models/ocr/` + `kit/ocr_models.py`: RapidOCR downloads its models from modelscope.cn, which this desktop could not
+  reach (connection refused, also outside any sandbox): a fresh PC there could read no text. The same three ONNX files
+  (SHA-256 as rapidocr 3.9.2 checks, Apache-2.0) are in the repository and copied into the package by `check_kit.py` and
+  `vision_api.py`. Tested: the package's models deleted, `check_kit.py` restored them offline, KIT READY.
+* `kit/vision_api.py`: `Vision()` loads once, `pick(path or numpy image, request, ...)` returns the `result.json`
+  dictionary; `serve` = JSON over HTTP (`GET /health`, `POST /pick`), `kit/7_API_SERVER.bat`. `run.py` now calls the same
+  code (no second copy of steps 1-6). Tested: the 6 examples through `run.py` (same boxes as before), `--depth` +
+  `--intrinsics` + `--look same` (xyz, point cloud, look), the library (7 requests, one load of 7 s, PICK 0.8-1.5 s,
+  a numpy image) and HTTP (path, base64, a bad call -> 400).
+* `kit/live_view.py` + `kit/6_LIVE_VIEW.bat`: the read live briefly, the green PICK alone, then a slow replay (detect,
+  skim, read, decide, grasp) beside CPU / GPU / RAM graphs; `--drive FOLDER` takes the request from the file name as
+  `aipc_tasks.drive()`. Leo's 39 Drive photos: 7 PICK (all checked by eye), 7 catalogue products with no two-source box,
+  25 photos of products outside the 14-product catalogue.
+* CPU only (GPU hidden, `CUDA_VISIBLE_DEVICES=-1`): the 6 examples right, PICK 3.5-5.5 s. Not tested: a CPU-only
+  install (`requirements.txt`), Linux and macOS with these changes.
 
 ## 2026-12-15 - Claude Code: kit on a second Windows desktop (RTX 5060 Ti); GPU OCR on Windows; live monitor
 

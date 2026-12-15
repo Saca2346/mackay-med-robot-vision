@@ -14,6 +14,9 @@ models/*
 *.engine
 !models/box_y26_maxB.pt
 !aipc/det/weights/refiner.pt
+# the text reader's three ONNX files (15 Dec 2026: their download host was unreachable; kit/ocr_models.py)
+!models/ocr/
+!models/ocr/*.onnx
 
 # data rumah sakit: foto punggung kotak, bukti GTIN, inventaris asli
 data/rak/punggung/

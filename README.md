@@ -11,7 +11,8 @@ specification below.
 
 | Path | Content |
 | --- | --- |
-| `kit/` | how to run it: setup and run scripts (Windows `.bat`, Linux `.sh`), `run.py`, `detect.py`, requirements |
+| `kit/` | how to run it: setup and run scripts (Windows `.bat`, Linux `.sh`), `run.py`, `detect.py`, requirements; `vision_api.py` (Python / HTTP API for other programs), `live_view.py` (window with the steps and resources) |
+| `models/ocr/` | the text reader's three ONNX files (PP-OCRv6 small, Apache-2.0), so no PC downloads them |
 | `models/box_y26_maxB.pt` | box detector, YOLO26s-OBB (oriented boxes; classes box / size_label / expiry_label), 10.5 M params, 21.6 MB |
 | `aipc/det/weights/refiner.pt` | outline refiner (small CNN, 1.1 MB) |
 | `aipc/tasks/` | the reader: detection, focused reading, rescue read, verification, PICK crops (`aipc_tasks.py`); defaults in `final_1208.py` |
@@ -21,8 +22,9 @@ specification below.
 | `tests/` | automated tests (`python -m pytest tests -q`) |
 | `docs/GRASP_OUTPUT.md` | fields of `grasp.jsonl` for the arm team |
 
-The text reader (PP-OCRv6 small via RapidOCR 3.9.2) is downloaded by the `rapidocr` package on the first run (internet
-needed once). The example photos are hospital data and are **not** in Git: they come from the team Drive (`kit/README.md`).
+The text reader (PP-OCRv6 small via RapidOCR 3.9.2) is in `models/ocr/` and is installed from there (no download). After
+setup the kit runs fully on the local computer: no AI PC, SSH, remote server or internet connection. The example photos
+are hospital data and are **not** in Git: they come from the team Drive (`kit/README.md`).
 
 ## Minimum specification
 
@@ -56,6 +58,12 @@ Drive into `kit/example_photos/`. Then:
 | setup (once) | `kit\1_SETUP.bat` | `kit/setup_linux.sh` |
 | the 6 example photos | `kit\2_RUN_EXAMPLES.bat` | `kit/run_examples_linux.sh` |
 | your photo | `kit\3_RUN.bat photo.jpg "angiolite 4 x 19"` | `kit/venv/bin/python kit/run.py photo.jpg "angiolite 4 x 19"` |
+| live view (steps + resources) | `kit\6_LIVE_VIEW.bat` | `kit/venv/bin/python kit/live_view.py` |
+| API for other programs | `kit\7_API_SERVER.bat` | `kit/venv/bin/python kit/vision_api.py serve` |
+
+Integration: `from vision_api import Vision; v = Vision(); v.pick("shelf.jpg", "angiolite 4 x 19")` keeps the models
+loaded between requests; the HTTP server takes `POST /pick` with JSON from any language. Both answer with the same JSON as
+`result.json` (`kit/README.md`, section 6).
 
 Options of `run.py`: `--webcam` (a shelf webcam still), `--procs 4` (less GPU memory), `--depth d.npy --intrinsics
 fx,fy,cx,cy` (grasp point cloud), `--look same` (skim the shelf first, as the robot does on arrival), `--classic` (the
@@ -79,4 +87,4 @@ reads the boxes the skim points at first, stops at the first PICK, and reads a b
 * Not reached yet: recall above 95 % and every PICK under 2 s (the boxes found only by the rescue read take 3-5.5 s).
 
 Full history of the work (experiments, measurements, earlier tools for the webcam / RealSense tests on the laptop): branch
-`claude/aipc-rescue-20261213` and `main`.
+`main` and the tag `archive/aipc-rescue-20261213`.
