@@ -36,7 +36,11 @@ sys.path.insert(0, C)
 os.chdir(C)
 import onnxruntime  # noqa: E402
 
-onnxruntime.preload_dlls()
+# 15 Dec (Windows desktop, torch cu130 + nvidia-cudnn-cu12): torch has loaded its own cuDNN 9 by now (kit/run.py checks
+# the GPU first). Loading the pip cuDNN beside it failed for 4 sub-libraries, one Windows "entry point not found" box
+# each. So here only the CUDA 12 libraries; cuDNN is torch's, as before the pip cuDNN was installed. The OCR processes
+# (ocr_worker.py, no torch) still load the pip cuDNN. Linux and a process without torch: unchanged.
+onnxruntime.preload_dlls(cudnn=not (os.name == "nt" and "torch" in sys.modules))
 from scripts.test_webcam_box import drop_wide, group_labels  # noqa: E402
 from src import config  # noqa: E402
 from src.box_catalog import Catalog  # noqa: E402

@@ -54,11 +54,16 @@ def _cudnn_sublibs():
     import ctypes
     import glob
     import sysconfig
-    for f in sorted(glob.glob(os.path.join(sysconfig.get_paths()["purelib"], "nvidia", "cudnn", "bin", "cudnn*.dll"))):
-        try:
-            ctypes.WinDLL(f)
-        except OSError:
-            pass
+    k32 = ctypes.windll.kernel32
+    old = k32.SetErrorMode(0x0001)   # SEM_FAILCRITICALERRORS: a DLL that fails is skipped, no Windows error box
+    try:
+        for f in sorted(glob.glob(os.path.join(sysconfig.get_paths()["purelib"], "nvidia", "cudnn", "bin", "cudnn*.dll"))):
+            try:
+                ctypes.WinDLL(f)
+            except OSError:
+                pass
+    finally:
+        k32.SetErrorMode(old)
 
 
 def init(code_dir, device="cuda", threads=2, cls_cpu=False, variant=None):
