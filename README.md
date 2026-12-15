@@ -86,8 +86,9 @@ reads the boxes the skim points at first, stops at the first PICK, and reads a b
 * Rescue read checked against the true identity of 1,040 box reads: 0 wrong identities.
 * Not reached yet: recall above 95 % and every PICK under 2 s (the boxes found only by the rescue read take 3-5.5 s).
 
-Full history of the work (experiments, measurements, earlier tools for the webcam / RealSense tests on the laptop): branch
-`main` and the tag `archive/aipc-rescue-20261213`.
+Full history of the work (experiments, measurements, earlier tools for the webcam / RealSense tests on the laptop): the
+tags `archive/main-20261215` (the research tree before this branch was merged into `main`) and
+`archive/aipc-rescue-20261213`; all of it stays in the Git history of `main`.
 
 ## License
 
