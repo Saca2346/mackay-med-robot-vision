@@ -31,7 +31,8 @@ On Linux: the same clone, then `kit/setup_linux.sh` (step 2) and `kit/run_exampl
 
 Install Python 3.12 (as the AI PC) from python.org with "Add python.exe to PATH", then double-click
 `kit\1_SETUP.bat`. It makes `kit\venv`, installs the AI PC's package versions (GPU versions when `nvidia-smi` finds an
-NVIDIA card, about 2.5 GB; CPU versions otherwise) and runs `check_kit.py`. The last line must be `KIT READY`.
+NVIDIA card, about 4 GB on Windows with the CUDA 12 DLLs for the OCR; CPU versions otherwise) and runs `check_kit.py`.
+The last line must be `KIT READY`.
 
 ## 3. Run
 
@@ -41,6 +42,7 @@ NVIDIA card, about 2.5 GB; CPU versions otherwise) and runs `check_kit.py`. The 
 | Your photo | `kit\3_RUN.bat photo.jpg "angiolite 4 x 19"` (add `--webcam` for a shelf webcam still) |
 | Boxes only (step 1) | `kit\4_DETECT_ONLY.bat photo.jpg` |
 | With depth for the grasp | `kit\3_RUN.bat photo.jpg "request" --depth depth.npy --intrinsics fx,fy,cx,cy` |
+| With a live resource monitor | `kit\5_MONITOR.bat` (the 6 photos, checked) or `kit\5_MONITOR.bat photo.jpg "request"`: CPU, RAM, GPU, GPU memory every 0.5 s, a summary per photo, `resources.png` + `samples.csv` in `kit\output\live_<time>\` |
 
 Expected on the examples: Task 1 Drive photo PICK box 1, Task 1 mentor's photo PICK box 4, Task 2 Drive photo PICK box
 17, Task 3 K04 / K10 PICK, `angiolite 4 x 29` on the K10 photo: no box verified (that box is not on the shelf).
@@ -63,6 +65,10 @@ The kit itself, tested on the AI PC GPU from a fresh clone + fresh venv (14 Dec,
 the 6 examples all right; per photo GPU 4.5-4.9 GB and RAM (unique) 8.1-8.3 GB with 6 OCR processes, 3.4-3.7 GB and
 6.0-6.2 GB with `--procs 4`; PICK 1.8-3.1 s (6) / 2.4-3.7 s (4), "not on the shelf" 8.9 / 10.4 s; about 20 s per
 run for loading the models. The kit has no look-ahead skim, so its PICK times are above the AI PC reader's.
+
+Windows desktop (RTX 5060 Ti 16 GB, 32 GB RAM, 15 Dec, `kit\5_MONITOR.bat`): the 6 examples all right, PICK 1.2-2.1 s,
+"not on the shelf" 5.6 s; kit RAM about 10 GB (7.5 GB with `--procs 4`), GPU memory about 4 GB (3 GB); 12-18 s per
+run for loading. Before the CUDA 12 DLLs (12d53b0) the OCR ran on the CPU there: PICK 3.2-5.2 s, kit RAM 3 GB.
 
 Most of the GPU memory is the OCR processes (about 1 GB each). On a smaller card use fewer:
 `kit\3_RUN.bat photo.jpg "request" --procs 4`. Measured on Task 3: GPU 7.0 -> 5.2 GB, RAM 8.8 -> 6.9 GB, the same
