@@ -9,7 +9,8 @@ command -v "$PY" >/dev/null || { echo "Python 3.12 not found (sudo apt install p
 venv/bin/python -m pip install --upgrade pip
 if venv/bin/python gpu_ok.py; then
   echo "Installing the GPU versions, as on the AI PC (about 2.5 GB)"
-  venv/bin/pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130
+  # torchvision from the same CUDA index, so its compiled ops match torch's CUDA build
+  venv/bin/pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
   venv/bin/pip install -r requirements_gpu.txt || venv/bin/pip install -r requirements_gpu_any.txt
 else
   echo "Installing the CPU versions"

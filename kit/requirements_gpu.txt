@@ -1,5 +1,6 @@
 # NVIDIA GPU, as on the AI PC: OCR through onnxruntime-gpu 1.23.2 (CUDA 12), detector through PyTorch with CUDA.
-# PyTorch with CUDA comes from its own index:  pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130
+# PyTorch with CUDA comes from its own index, torchvision with it (from PyPI it would be the CPU build):
+#   pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
 ultralytics==8.4.163
 opencv-python==5.0.0.93
 numpy==2.5.4

@@ -15,7 +15,8 @@ venv\Scripts\python -m pip install --upgrade pip
 venv\Scripts\python gpu_ok.py
 if errorlevel 1 goto cpu
 echo Installing the GPU versions, as on the AI PC, about 2.5 GB
-venv\Scripts\pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130
+rem torchvision from the same CUDA index: else ultralytics pulls the CPU build from PyPI and NMS fails on CUDA
+venv\Scripts\pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
 if errorlevel 1 goto pipfail
 venv\Scripts\pip install -r requirements_gpu.txt
 if errorlevel 1 goto anygpu

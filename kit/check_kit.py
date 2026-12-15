@@ -57,6 +57,20 @@ try:
 except Exception as e:  # noqa: BLE001
     print(f"MISSING  torch install record: {type(e).__name__}: {e}")
     ok = False
+# 15 Dec (desktop test, RTX 5060 Ti): torch 2.14.0+cu130 next to torchvision 0.29.2+cpu, pulled from PyPI by
+# ultralytics. KIT READY, then every run stopped at "Could not run 'torchvision::nms' ... 'CUDA' backend".
+try:
+    import torch
+    import torchvision
+    if torch.cuda.is_available():
+        b = torch.tensor([[0.0, 0.0, 1.0, 1.0]], device="cuda")
+        torchvision.ops.nms(b, torch.ones(1, device="cuda"), 0.5)
+    print(f"OK       torchvision {torchvision.__version__}  (AI PC: 0.29.0, CUDA build on a GPU)")
+except Exception as e:  # noqa: BLE001
+    print(f"WRONG    torchvision {getattr(sys.modules.get('torchvision'), '__version__', '?')}: no CUDA NMS "
+          f"({type(e).__name__}). Fix: venv\\Scripts\\pip install --force-reinstall --no-deps torchvision==0.29.0 "
+          "--index-url https://download.pytorch.org/whl/cu130")
+    ok = False
 try:
     import onnxruntime
     import torch
