@@ -4,7 +4,7 @@
 onnxruntime quietly made the OCR sessions on the CPU: same decisions, but every PICK 2-3x slower. The kit check said
 KIT READY all the same. This script loads the OCR the way the kit does, reads one drawn size text and prints the
 provider of every OCR session. Exit 0: all on the GPU; 2: some on the CPU; 1: the OCR did not load at all.
-The first run downloads the text models (internet needed once), as the first kit run would.
+The text models come from the repository's models/ocr/ (check_kit.py puts them in place before this runs): no download.
 """
 import gc
 import os

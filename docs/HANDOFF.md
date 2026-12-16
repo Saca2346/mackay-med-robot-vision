@@ -4,6 +4,26 @@ Newest entry first. One entry per finished piece of work: date, who, what change
 The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` in the tag
 `archive/aipc-rescue-20261213` (the branch of that name was deleted on 15 Dec; `git show archive/aipc-rescue-20261213:docs/HANDOFF.md`).
 
+## 2026-12-16 - Claude Code (laptop session): English comments, no AI PC traces in the files
+
+* Branch `claude/tidy-docs-20261216`. Comments, docstrings and argparse help texts of `src/` (18 modules),
+  `scripts/test_webcam_box.py` and the three laptop config profiles translated from Indonesian to English (AGENTS.md
+  rule). Runtime strings were NOT changed: inventory status values (`draf`, `perlu_dicek`, ...), CSV column names,
+  request words the parser understands (`jumlah`, `kotak`, `lewati`, ...), event names and the reasons in logs stay as
+  they are, because data files and other code read them. Two error messages of `test_webcam_box.py` are in English.
+* No AI PC / server traces left in the files: `config/box_pipeline_config_server.yaml` (the AI PC profile with the
+  server's host name) deleted - nothing used it; `test_webcam_box.py` no longer describes the SSH-tunnel stream (the
+  MJPEG URL source stays: any stream); `aipc/det/tightlib.photos()` takes the photo folder as an argument instead of a
+  path on the server (the reader never calls it); `kit/ocr_gpu_check.py` docstring: models from `models/ocr/`, no
+  download. Header of the config profiles: the laptop live tool uses them, the kit does not, and their v4 models are
+  not in the repository; stale references (`scripts/eval_box_manual.py`, `tools/train_best.py`) removed.
+* Tested: AST of every changed `.py` identical to `main` apart from docstrings / help texts / comments, except the two
+  messages and `tightlib.photos`; `yaml.safe_load` of the three profiles identical; `pytest tests -q` without the 3
+  test files that load models (`test_box_detector_input`, `test_kit_local`, `test_ocr_fast_lines`): 476 passed on the
+  laptop. Not run here: those 3 files and the kit examples (no model runs on the laptop).
+* Open: the server's host name stays in the Git history (old commits of the deleted profile); only a history rewrite
+  would remove it.
+
 ## 2026-12-15 (evening) - Claude Code (desktop session): license AGPL-3.0
 
 * Owner (15 Dec): the public repository is under the GNU AGPL-3.0 (`LICENSE`, the FSF text): the detector is trained and

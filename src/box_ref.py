@@ -1,18 +1,18 @@
 """
-Kode REF (nomor katalog) di punggung kemasan -> produk + diameter + panjang.
+REF code (catalogue number) on the package spine -> product + diameter + length.
 
-Sumber kedua yang independen dari angka ukuran besar: kodenya dicetak di baris lain, jadi salah baca
-angka ukuran jarang terulang persis sama di REF. Pola di bawah HANYA yang sudah dicocokkan dengan
-foto dataset (produk, ukuran, REF terbaca di kemasan yang sama):
-  iVascular angiolite      SCCDSR14150 250 029  -> 2.50 x 29   (diameter x100, 3 digit; panjang 3 digit)
+A second source independent of the large size numbers: the code is printed on another line, so a misread of the
+size numbers is rarely repeated exactly in the REF. The patterns below are ONLY those matched against dataset
+photos (product, size and REF read on the same package):
+  iVascular angiolite      SCCDSR14150 250 029  -> 2.50 x 29   (diameter x100, 3 digits; length 3 digits)
   iVascular xperience pro  BCPR14N150 250 015   -> 2.50 x 15
   iVascular essential pro  BCDPR14N150 300 040  -> 3.00 x 40
-  Terumo accuforce         DC-RM 27 20 HHW      -> 2.75 x 20   (diameter 2 digit: 25 = 2.5, 27 = 2.75)
-  Terumo ryurei            DC-RR 20 10 HHW      -> 2.0 x 10    (foto close-up 2026-09-28)
+  Terumo accuforce         DC-RM 27 20 HHW      -> 2.75 x 20   (diameter 2 digits: 25 = 2.5, 27 = 2.75)
+  Terumo ryurei            DC-RR 20 10 HHW      -> 2.0 x 10    (close-up photo 2026-09-28)
   Terumo ultimaster nagomi DE-RS 30 24 ASM      -> 3.00 x 24
   Biosensors chroma        BCR-27 33            -> 2.75 x 33   (diameter = first 2 digits: 22 25 27 30 35 40)
   B. Braun sequent please  5023 2 4 3           -> 2.75 x 30   (50232 + length code + diameter code, see _BRAUN_*)
-Merek lain (Boston Scientific dll.) belum punya pola -> diverifikasi lewat barcode GS1.
+Other brands (Boston Scientific etc.) have no pattern yet -> verified through the GS1 barcode.
 Terumo codes are also checked against the maker's size tables (VALID_SIZES): an impossible size is a misread.
 Sources of the two added 15-10: B. Braun brochure "SeQuent Please NEO" (bbraun.com, 6050333, ordering table p. 7),
 all 8 REFs on the task photo match it; Chroma: the 13 REFs readable on the task photo (BCR-4014..4029, 3514, 3014,
@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_D = "[0-9OQDISLBZ]"                      # posisi angka: huruf yang sering tertukar dengan angka
+_D = "[0-9OQDISLBZ]"                      # a digit position: letters often confused with digits
 _FIX = str.maketrans("OQDISLBZT", "000151827")
 _DT = "[0-9OQDISLBZT]"                     # Terumo codes only: a 7 is also read as T (live webcam 23-10: "RM2T20" = 2.75 x 20)
 
@@ -38,8 +38,8 @@ class RefHit:
 
 
 def _x100(dd: str) -> float | None:
-    # ukuran stent/balon selalu kelipatan 0,25 mm: "259" / "409" = satu angka salah baca, bukan produk lain
-    # (rekaman 30-09: 4 dari ~1150 bacaan REF iVascular, semuanya jadi bantahan palsu)
+    # stent / balloon sizes are always multiples of 0.25 mm: "259" / "409" = one misread digit, not another product
+    # (recording 30 Sep: 4 of ~1150 iVascular REF reads, all of them false contradictions)
     return int(dd) / 100.0 if int(dd) % 25 == 0 else None
 
 
@@ -87,8 +87,8 @@ def size_exists(product: str, diameter: float, length: float) -> bool:
 
 
 RULES = [
-    # RealSense D455 08-10: "SCCDSR" terbaca SCCDSA / SCCD5A / SCCDSN / SCCOSR (R -> A/N, D -> O). Dengan R saja
-    # REF kotak angiolite 2.5 x 29 terbaca 5 kali dalam 133 s -> 20; K10 (4 x 19) tetap terbaca 4 x 19, tidak tertukar.
+    # RealSense D455 8 Oct: "SCCDSR" read as SCCDSA / SCCD5A / SCCDSN / SCCOSR (R -> A/N, D -> O). With R only, the
+    # REF of the angiolite 2.5 x 29 box read 5 times in 133 s -> 20; K10 (4 x 19) still reads 4 x 19, no mix-up.
     ("angiolite", rf"[S5]C{{1,3}}[DO0][S5][RAN]{_D}{{2}}{_D}{{3}}({_D}{{3}})({_D}{{3}})", _x100),
     ("essential pro", rf"[B8]CDPR{_D}{{2}}N{_D}{{3}}({_D}{{3}})({_D}{{3}})", _x100),
     ("xperience pro", rf"[B8]CPR{_D}{{2}}N{_D}{{3}}({_D}{{3}})({_D}{{3}})", _x100),
@@ -125,7 +125,7 @@ def _clean(text: str) -> str:
 
 
 def parse_refs(text: str, diameter_range=(1.0, 10.0), length_range=(6.0, 200.0)) -> list[RefHit]:
-    """Semua kode REF yang dikenali di teks OCR (spasi diabaikan)."""
+    """Every REF code recognised in the OCR text (spaces ignored)."""
     s = _clean(text)
     out: dict[tuple, RefHit] = {}
     for product, pattern, dia in RULES:

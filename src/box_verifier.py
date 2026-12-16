@@ -1,15 +1,15 @@
 """
-Dari bukti yang terbaca -> identitas kotak (produk, diameter, panjang) -> keputusan.
+From the evidence read -> box identity (product, diameter, length) -> decision.
 
-Keputusan per kotak (aturan keselamatan dari mentor: salah ukuran stent bisa fatal):
-  MATCH     : cukup bukti independen (lihat decide_multi) bahwa produk DAN diameter DAN panjang
-              SAMA PERSIS dengan permintaan, dan tidak ada bukti yang bertentangan
-  CANDIDATE : baru satu sumber yang cocok (mis. hanya angka ukuran) -> dekatkan / baca barcode
-  EXPIRED   : barcode menunjukkan tanggal kedaluwarsa sudah lewat -> tidak pernah diambil
-  IGNORED   : ada bukti yakin yang BERBEDA dari permintaan (pasti bukan target)
-  CONFIRM   : tidak ada yang bertentangan, tapi bukti belum cukup / sumber saling bertentangan
-              -> sistem berhenti dan minta konfirmasi, TIDAK PERNAH menebak
-Di video, keputusan baru dipercaya kalau konsisten di beberapa bacaan berturut-turut.
+Decision per box (safety rule from the mentor: a wrong stent size can be fatal):
+  MATCH     : enough independent evidence (see decide_multi) that product AND diameter AND length are
+              EXACTLY the requested ones, and no evidence contradicts
+  CANDIDATE : only one source agrees so far (e.g. only the size numbers) -> move closer / read the barcode
+  EXPIRED   : the barcode shows the expiry date has passed -> never picked
+  IGNORED   : confident evidence DIFFERENT from the request (certainly not the target)
+  CONFIRM   : nothing contradicts, but the evidence is not enough / the sources conflict
+              -> the system stops and asks for confirmation, it NEVER guesses
+In video, a decision is only trusted when it is consistent over several reads in a row.
 """
 from __future__ import annotations
 
@@ -24,17 +24,17 @@ from src.box_geometry import inside_fraction, poly_iom, poly_iou
 from src.box_ocr import OcrToken
 
 MATCH, IGNORED, CONFIRM, READING = "match", "ignored", "needs_confirmation", "reading"
-STILL_JIT = 0.25         # gerak relatif terhadap rak (rata-rata, dalam lebar kotak) di bawah ini = kotak diam di rak
+STILL_JIT = 0.25         # motion relative to the shelf (mean, in box widths) below this = the box is still on the shelf
 CANDIDATE, EXPIRED = "candidate", "expired"
-EMPTY = ("empty",)        # key bacaan yang tidak memuat apa pun (tidak terbaca / terlalu jauh): tidak memutus
-                          # rangkaian bacaan yang sepakat, tapi 3 kali berturut-turut -> CONFIRM
+EMPTY = ("empty",)        # key of a read holding nothing (not read / too far): does not break a run of agreeing
+                          # reads, but 3 in a row -> CONFIRM
 
 
-# ------------------------------------------------------------------ permintaan
+# ------------------------------------------------------------------ request
 @dataclass
 class Request:
     product: str
-    diameter: float | None = None          # None untuk barang tanpa ukuran (mis. "permanent sled bag")
+    diameter: float | None = None          # None for items without a size (e.g. "permanent sled bag")
     length: float | None = None
     expiry: dt.date | None = None          # one specific box among identical ones (e.g. 4 Sled Bags); None = FEFO
 
@@ -61,7 +61,7 @@ BRANDS = {"ivascular": {"angiolite", "xperience pro", "essential pro"},
           "apt medical": {"conqueror nc pro"},
           "biosensors": {"chroma"},
           "b braun": {"sequent please neo"}}
-NO_SIZE = {"permanent sled bag"}                 # barang tanpa diameter / panjang
+NO_SIZE = {"permanent sled bag"}                 # items without a diameter / length
 # "please" is a filler word of requests, so "SeQuent Please NEO" arrives as "sequent neo"; "Braun, DCB, 2.75mm, 30mm"
 # is how the mentor asks for it (DCB = drug coated balloon). A bare "dcb" is NOT an alias: Agent is a DCB as well.
 ALIASES = {"nagomi": "ultimaster nagomi", "ultimaster": "ultimaster nagomi", "xperience": "xperience pro",
@@ -82,10 +82,10 @@ def brand_of(product: str) -> str:
 
 
 def parse_request(s: str, catalog: list[str] | None = None) -> Request:
-    """Permintaan dalam kalimat biasa -> Request. Contoh yang dipahami:
+    """A request in plain words -> Request. Understood examples:
       "angiolite,2.5,29"   "angiolite 2.5x29"   "pilih ivascular angiolite diameter 4 mm panjang 19"
-      "terumo accuforce 2,75 x 20"   "nagomi 3/24"   "angiolite Ø4 L19"   "permanent sled bag" (tanpa ukuran)
-    Merek boleh ditulis, tapi harus cocok dengan produknya. Angka tanpa kata kunci: pertama diameter, kedua panjang.
+      "terumo accuforce 2,75 x 20"   "nagomi 3/24"   "angiolite Ø4 L19"   "permanent sled bag" (no size)
+    The brand may be written, but it must match the product. Numbers without a keyword: first diameter, second length.
     A date YYYY-MM-DD anywhere asks for that one box: "permanent sled bag 2029-03-24", "angiolite 2.5 x 29 exp 2028-07-31"."""
     req_expiry = None
     m = _REQ_DATE.search(s)
@@ -103,7 +103,7 @@ def parse_request(s: str, catalog: list[str] | None = None) -> Request:
 def _parse_request(s: str, catalog: list[str] | None = None) -> Request:
     names = list(dict.fromkeys([_norm_words(c) for c in (catalog or [])] + PRODUCTS))
     parts = [p.strip() for p in s.split(",")]
-    if len(parts) == 3 and all(re.fullmatch(r"\d+(?:\.\d+)?", p) for p in parts[1:]):   # format lama
+    if len(parts) == 3 and all(re.fullmatch(r"\d+(?:\.\d+)?", p) for p in parts[1:]):   # old format
         text, dia, length = parts[0], float(parts[1]), float(parts[2])
     else:
         t = s.lower().replace("×", " x ").replace("⌀", " ø ")
@@ -126,7 +126,7 @@ def _parse_request(s: str, catalog: list[str] | None = None) -> Request:
         text = re.sub(r"\d+(?:\.\d+)?", " ", t)
     words = [w for w in _norm_words(text).split() if w not in _FILLER]
     brand = ""
-    for b in sorted(BRANDS, key=len, reverse=True):                                 # nama merek dibuang dari teks
+    for b in sorted(BRANDS, key=len, reverse=True):                                 # brand names removed from the text
         joined = " ".join(words)
         if re.search(rf"\b{b}\b", joined):
             brand, words = b, re.sub(rf"\b{b}\b", " ", joined).split()
@@ -165,20 +165,20 @@ def describe_request(req: Request) -> str:
     return (name if req.diameter is None else f"{name}, diameter {req.diameter:g} mm, length {req.length:g} mm") + exp
 
 
-# ------------------------------------------------------------------ parsing teks
+# ------------------------------------------------------------------ text parsing
 @dataclass
 class Identity:
     product: str | None = None
-    product_ok: bool = False          # terbaca dengan confidence cukup
+    product_ok: bool = False          # read with enough confidence
     diameter: float | None = None
     diameter_ok: bool = False
     length: float | None = None
     length_ok: bool = False
     notes: list[str] = field(default_factory=list)
     text: str = ""
-    # diameter bulat tanpa "mm" di sebelahnya, langsung diikuti panjang (label iVascular "4" "19"): BUKAN diameter_ok.
-    # Hanya boleh MENYEPAKATI diameter yang diminta (decide_multi / support), tidak pernah membantah: potongan "3,5"
-    # yang terbaca "3" tidak boleh membuat kotak 3.5 dianggap bukan target.
+    # a whole-number diameter without "mm" next to it, directly followed by the length (iVascular label "4" "19"): NOT
+    # diameter_ok. It may only AGREE with the requested diameter (decide_multi / support), never contradict: a "3,5"
+    # piece read as "3" must not make a 3.5 box count as not the target.
     diameter_hint: float | None = None
 
     def key(self):
@@ -206,8 +206,8 @@ def _tolerance(name: str) -> int:
     return 0 if n <= 4 else (1 if n <= 8 else 2)
 
 
-# tanggal lengkap (pemisah SAMA di kedua posisi, jadi "2.75-20" = ukuran Terumo "⌀2.75 - 20" bukan tanggal)
-# dan potongan tanggal hasil OCR ("026-06-15", "0-06-14", "028-09-3") yang kalau tidak dibuang jadi angka palsu
+# full dates (the SAME separator in both places, so "2.75-20" = the Terumo size "⌀2.75 - 20", not a date)
+# and OCR date fragments ("026-06-15", "0-06-14", "028-09-3") that would otherwise become false numbers
 _DATE = re.compile(r"\b\d{4}([-/.])\d{1,2}\1\d{1,2}\b|\b\d{1,2}([-/.])\d{1,2}\2\d{2,4}\b|\d*-\d{1,2}-\d*"
                    r"|\b(?:19|20)\d{2}-\d{1,2}\b")
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
@@ -248,8 +248,8 @@ def _find_product(tokens: list[OcrToken], catalog: list[str], min_conf: float):
         k = len(name.split())
         first = name.split()[0]
         if k > 1 and len(first) >= 7 and firsts.count(first) == 1:
-            # nama berkata banyak ("conqueror nc pro"): kata pertama yang khas (>= 7 huruf, tidak dipakai produk lain)
-            # sudah cukup - di punggung sempit sering hanya kata itu yang terbaca utuh ("CONQUEROF")
+            # a multi-word name ("conqueror nc pro"): its first distinctive word (>= 7 letters, not used by another
+            # product) is enough - on a narrow spine often only that word reads whole ("CONQUEROF")
             for w, c in words:
                 d = levenshtein(w, first)
                 if d <= _tolerance(first) and all(levenshtein(w, o.replace(" ", "")) > d for o in catalog if o != name):
@@ -274,13 +274,13 @@ def _find_product(tokens: list[OcrToken], catalog: list[str], min_conf: float):
     return name, hits[name][1] >= min_conf, None
 
 
-_DIA_SYMBOL = re.compile(r"^[8]\s*(?=\d[.,]\d)")          # "8 3.0" / "83.0" <- "⌀ 3.0" (simbol dibaca 8)
+_DIA_SYMBOL = re.compile(r"^[8]\s*(?=\d[.,]\d)")          # "8 3.0" / "83.0" <- "⌀ 3.0" (the symbol read as 8)
 
 
 def _diameter_symbols(tokens: list[OcrToken]) -> list[OcrToken]:
-    """Simbol diameter ⌀ sering terbaca OCR sebagai "8" tepat sebelum angka desimal ("8" "3.0" untuk "⌀ 3.0").
-    "8" tunggal yang langsung diikuti angka desimal (x.x / x.xx) diganti penanda "⌀": angka palsu 8 tidak lagi
-    membuat diameter ambigu, dan angka sesudahnya mendapat petunjuk diameter."""
+    """The diameter symbol ⌀ is often read by OCR as "8" right before a decimal number ("8" "3.0" for "⌀ 3.0").
+    A lone "8" directly followed by a decimal number (x.x / x.xx) is replaced by a "⌀" marker: the false number 8
+    no longer makes the diameter ambiguous, and the number after it gets a diameter hint."""
     out = []
     for i, t in enumerate(tokens):
         s = t.text.strip()
@@ -299,9 +299,9 @@ QUARTER_DECIMALS = {"00", "25", "50", "75"}       # stent / balloon diameters ar
 
 
 def _merge_split_decimals(tokens: list[OcrToken], min_conf: float) -> list[OcrToken]:
-    """OCR kadang kehilangan titik desimal: "2" "75" "mm" dari "2.75 mm". Pola satu digit + dua digit
-    (+ "mm") dijadikan SATU token "2.75" yang sengaja dibuat RAGU (conf di bawah min_conf): tidak dihitung
-    sebagai bukti cocok, tapi juga tidak lagi menghasilkan bacaan salah "diameter 2 / panjang 75".
+    """OCR sometimes loses the decimal point: "2" "75" "mm" from "2.75 mm". The pattern one digit + two digits
+    (+ "mm") is merged into ONE token "2.75" that is deliberately DOUBTFUL (conf below min_conf): it does not count
+    as agreeing evidence, but no longer gives the wrong read "diameter 2 / length 75" either.
     Only a decimal part a diameter can have (.00 / .25 / .50 / .75) is merged: "4" "19" is 4 x 19, never 4.19
     (20-10, Angiolite 4 x 19 on the webcam: read "4 19" for 6 s and stayed a candidate)."""
     out, i = [], 0
@@ -325,13 +325,13 @@ def _merge_split_decimals(tokens: list[OcrToken], min_conf: float) -> list[OcrTo
 def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float = 0.80,
                    diameter_range=(1.0, 10.0), length_range=(6.0, 200.0)) -> Identity:
     """
-    Teks OCR (gabungan semua size_label milik satu box) -> produk, diameter, panjang.
-    Aturan angka:
-      - buang tanggal (2028-09-30), kode panjang (>= 5 digit: LOT, REF, barcode),
-        dan angka bersatuan lain (atm, cm, Fr, inch)
-      - diameter: 1-10 mm (angka desimal seperti 2.75 = kandidat kuat)
-      - panjang : 6-200 mm, bilangan bulat
-      - lebih dari satu kandidat berbeda -> ambigu -> tidak dipakai (jadi CONFIRM)
+    OCR text (all size_labels of one box joined) -> product, diameter, length.
+    Number rules:
+      - drop dates (2028-09-30), long codes (>= 5 digits: LOT, REF, barcode),
+        and numbers with other units (atm, cm, Fr, inch)
+      - diameter: 1-10 mm (a decimal number such as 2.75 = a strong candidate)
+      - length  : 6-200 mm, a whole number
+      - more than one different candidate -> ambiguous -> not used (becomes CONFIRM)
     """
     ident = Identity(text=" ".join(t.text for t in tokens))
     ident.product, ident.product_ok, note = _find_product(tokens, catalog, min_conf)
@@ -343,7 +343,7 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
     l_cand: dict[float, dict] = {}
     for i, t in enumerate(tokens):
         if len(re.split(r"\s*-\s*", t.text.strip())) >= 3:
-            continue                                        # potongan tanggal / LOT rusak ("22-505-2022", "0-60-5702")
+            continue                                        # a damaged date / LOT fragment ("22-505-2022", "0-60-5702")
         raw = _size_token_text(t.text)                     # preserve sizes such as "2.75-20" and "3/24"
         neighbours = " ".join(x.text for x in tokens[max(0, i - 1):i + 2]).lower()
         for m in _NUM.finditer(raw):
@@ -354,22 +354,22 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
             if _BAD_UNIT.match(after.strip()):
                 continue                                    # 12 atm, 140 cm, 6 Fr
             if re.match(r"[A-Za-z]", after) and not re.match(r"(m|rn|nm|x)", after, re.I):
-                # awal kode huruf-angka, bukan ukuran: REF "SCCDSR1415..." terbaca "5CCD5A1415..." -> diameter palsu 5
-                # (replay 30-09: 2 bacaan begini membatalkan AMBIL Angiolite 4x19). "4mm", "19rnm", "2.5x29" tetap.
+                # the start of a letter-digit code, not a size: REF "SCCDSR1415..." read as "5CCD5A1415..." -> false
+                # diameter 5 (replay 30 Sep: 2 such reads cancelled the Angiolite 4x19 PICK). "4mm", "19rnm", "2.5x29" stay.
                 continue
             prefix = re.search(r"[A-Za-zØø⌀]*$", raw[:m.start()]).group(0).lower()
             if len(prefix) >= 2:
-                continue                                    # bagian kode, mis. "SCC123", "REF45"
+                continue                                    # part of a code, e.g. "SCC123", "REF45"
             v = float(s.replace(",", "."))
             is_dec = ("." in s or "," in s)
             if is_dec and len(re.split(r"[.,]", s)[1]) > 2:
-                continue                                    # "2.512" = "2.5" + "12" menempel: ukuran maks 2 desimal
+                continue                                    # "2.512" = "2.5" + "12" stuck together: sizes have max 2 decimals
             if len(s) > 1 and s[0] == "0" and s[1].isdigit():
-                continue                                    # "09", "06": bagian tanggal; ukuran tanpa nol di depan
+                continue                                    # "09", "06": parts of a date; sizes have no leading zero
             if v == 1 and not is_dec:
-                continue                                    # "1" lepas = simbol ① (STENT/BALLOON), bukan ukuran
+                continue                                    # a lone "1" = the symbol ① (STENT/BALLOON), not a size
             if not is_dec and len(s) == 3 and v > length_range[1] and diameter_range[0] <= v / 100 <= diameter_range[1]:
-                # "275" = "2.75" tanpa titik: kandidat diameter yang sengaja RAGU -> diameter lain jadi ambigu
+                # "275" = "2.75" without the point: a deliberately DOUBTFUL diameter candidate -> other diameters ambiguous
                 old = d_cand.get(v / 100)
                 if old is None:
                     d_cand[v / 100] = {"conf": min(t.conf, min_conf) * 0.5, "dec": True, "hl": False, "hd": False}
@@ -378,8 +378,8 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
             hint_d = prefix in ("d", "ø", "⌀") or any(x in neighbours for x in ("ø", "⌀", "<d>")) \
                 or " d " in f" {neighbours} "
             info = {"conf": t.conf, "dec": is_dec, "hl": hint_l, "hd": hint_d}
-            # diameter bulat ("3", "4" iVascular) hanya kalau ada "mm" / tanda diameter di sebelahnya: angka lepas
-            # seperti sisa "2,5" yang terpotong tidak boleh jadi diameter 2
+            # a whole-number diameter ("3", "4" iVascular) only with "mm" / a diameter sign next to it: a loose number
+            # such as the remains of a cut "2,5" must not become diameter 2
             has_mm = re.search(r"(?<![a-z])mm\b", neighbours) is not None
             dia_ok = is_dec or hint_d or has_mm
             if diameter_range[0] <= v <= diameter_range[1] and dia_ok:
@@ -389,7 +389,7 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
                 old = l_cand.get(v)
                 l_cand[v] = info if old is None or info["conf"] > old["conf"] else old
 
-    # angka yang bisa jadi diameter maupun panjang (6-10): putuskan dari petunjuk / sisa kandidat
+    # numbers that can be a diameter as well as a length (6-10): decided from hints / the remaining candidates
     for v in sorted(set(d_cand) & set(l_cand)):
         info = d_cand[v]
         if info["hl"] and not info["hd"]:
@@ -401,7 +401,7 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
         elif len(set(d_cand) - {v}) >= 1 and len(set(l_cand) - {v}) == 0:
             d_cand.pop(v)
         elif len(set(d_cand) - {v}) == 0 and len(set(l_cand) - {v}) == 0:
-            d_cand.pop(v)                                   # satu-satunya angka: tidak bisa diameter DAN panjang
+            d_cand.pop(v)                                   # the only number: cannot be diameter AND length
             l_cand.pop(v)
             ident.notes.append(f"angka {v:g} bisa diameter atau panjang")
 
@@ -412,11 +412,11 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
         ident.notes.append("several diameters: " + ", ".join(f"{v:g}" for v in sorted(d_cand)))
     else:
         ident.notes.append("diameter not read")
-        # label iVascular: "4" lalu "19" (satuan mm di baris lain). Audit rekaman tripod 30-09: "4"/"3" terbaca 1,00
-        # tapi tidak pernah dipakai, jadi Angiolite 4x19 dan Essential Pro 3x40 hanya punya REF (1 bukti).
+        # iVascular label: "4" then "19" (the mm unit on another line). Audit of the tripod recording 30 Sep: "4"/"3"
+        # read at 1.00 but were never used, so Angiolite 4x19 and Essential Pro 3x40 had only the REF (1 source).
         for a, b in zip(tokens, tokens[1:]):
-            # digit itu sendiri TIDAK BOLEH juga jadi kandidat panjang (mis. "6": diameter 2-6 dan panjang mulai
-            # 6 mm tumpang tindih) - dua arti sekaligus = ambigu, jangan menebak salah satu (audit 01-10)
+            # that digit itself must NOT also be a length candidate (e.g. "6": diameter 2-6 and length from 6 mm
+            # overlap) - two meanings at once = ambiguous, never guess one of them (audit 1 Oct)
             if re.fullmatch(r"[2-6]", a.text.strip()) and a.conf >= min_conf and float(a.text) not in l_cand \
                     and re.fullmatch(r"\d{1,2}", b.text.strip()) and float(b.text.strip()) in l_cand:
                 ident.diameter_hint = float(a.text)
@@ -433,13 +433,13 @@ def parse_identity(tokens: list[OcrToken], catalog: list[str], min_conf: float =
     return ident
 
 
-# ------------------------------------------------------------------ keputusan satu bacaan
+# ------------------------------------------------------------------ decision of one read
 def _same(a, b) -> bool:
     return (a is None and b is None) or (a is not None and b is not None and abs(a - b) < 1e-6)
 
 
 def decide(ident: Identity, req: Request) -> tuple[str, str]:
-    """Satu bacaan OCR teks saja -> (keputusan, alasan singkat). Lihat decide_multi untuk verifikasi penuh."""
+    """One OCR read of the text only -> (decision, short reason). See decide_multi for the full verification."""
     if ident.product and ident.product_ok and ident.product != req.product:
         return IGNORED, f"product {ident.product}"
     if req.diameter is not None:
@@ -454,7 +454,7 @@ def decide(ident: Identity, req: Request) -> tuple[str, str]:
     return CONFIRM, "unsure: " + ", ".join(missing)
 
 
-# ------------------------------------------------------------------ verifikasi banyak sumber
+# ------------------------------------------------------------------ multi-source verification
 W_BARCODE, W_GTIN_TEXT, W_TEXT, W_REF = 2, 1, 1, 1
 # Owner decision 24-10 (Permanent Sled Bag, barcode OFF): for a request of a box WITHOUT a size AND with a date, the printed date
 # that equals the requested date counts as a second source next to the product name. Nothing else changes: the date still has
@@ -469,16 +469,16 @@ def printed_date_agrees(ev, req) -> bool:
 
 @dataclass
 class Evidence:
-    """Semua yang terbaca dari SATU kotak dalam satu kali baca."""
-    text: Identity | None = None                        # nama produk + angka ukuran (crop size_label)
+    """Everything read from ONE box in one read."""
+    text: Identity | None = None                        # product name + size numbers (size_label crop)
     refs: list = field(default_factory=list)            # src.box_ref.RefHit
     ref_hints: list = field(default_factory=list)       # src.box_ref.parse_ref_hints: misread REF, supports only
-    codes: list = field(default_factory=list)           # src.box_barcode.Gs1Code di dalam kotak ini
-    too_far: bool = False                               # kotak terlalu kecil di gambar untuk dibaca
-    support: tuple | None = None                        # (atom bukti, bertentangan?) dari support(), diisi read_evidence
-    spine: str = ""                                     # teks OCR seluruh punggung (hanya untuk diagnosa / log bacaan)
-    dates: tuple = ()                                   # tanggal kedaluwarsa tercetak di punggung (src/box_expiry.py);
-                                                        #   BUKAN bukti MATCH, hanya untuk FEFO antar kotak kembar
+    codes: list = field(default_factory=list)           # src.box_barcode.Gs1Code inside this box
+    too_far: bool = False                               # the box is too small in the image to read
+    support: tuple | None = None                        # (evidence atoms, contradiction?) from support(), set by read_evidence
+    spine: str = ""                                     # OCR text of the whole spine (only for diagnosis / the read log)
+    dates: tuple = ()                                   # expiry dates printed on the spine (src/box_expiry.py);
+                                                        #   NOT MATCH evidence, only for FEFO between twin boxes
 
 
 def _matches(product, diameter, length, req: Request) -> bool:
@@ -490,13 +490,13 @@ def _matches(product, diameter, length, req: Request) -> bool:
 def decide_multi(ev: Evidence, req: Request, catalog=None, today: dt.date | None = None, min_score: int = 2,
                  trust_unverified: bool = False) -> tuple[str, str, tuple | None]:
     """
-    Satu bacaan lengkap -> (keputusan, alasan, key). Sumber dan bobotnya:
-      barcode GS1 -> GTIN di katalog terverifikasi          2   (check digit + koreksi galat bawaan)
-      GTIN dari teks OCR di bawah barcode (check digit sah) 1
-      nama produk + diameter + panjang dari teks ukuran     1
-      kode REF yang memuat ukuran (src/box_ref.py)          1
-    MATCH butuh skor >= min_score (default 2: barcode saja, atau dua bacaan teks independen) dan TIDAK
-    ada sumber yang bertentangan. Kedaluwarsa (dari barcode) selalu menang: EXPIRED.
+    One complete read -> (decision, reason, key). Sources and their weights:
+      GS1 barcode -> GTIN in the verified catalogue              2   (check digit + built-in error correction)
+      GTIN from the OCR text under the barcode (valid check digit) 1
+      product name + diameter + length from the size text        1
+      REF code holding the size (src/box_ref.py)                 1
+    MATCH needs a score >= min_score (default 2: a barcode alone, or two independent text reads) and NO
+    contradicting source. Expiry (from the barcode) always wins: EXPIRED.
     """
     today = today or dt.date.today()
     if ev.too_far:
@@ -529,7 +529,7 @@ def decide_multi(ev: Evidence, req: Request, catalog=None, today: dt.date | None
             if t.length is not None and t.length_ok and not _same(t.length, req.length):
                 bad.append(f"length {t.length:g}")
         d_ok = t.diameter_ok or (req.diameter is not None and t.diameter_hint is not None
-                                 and _same(t.diameter_hint, req.diameter))       # petunjuk hanya menyepakati
+                                 and _same(t.diameter_hint, req.diameter))       # a hint only agrees
         if bad:
             contra.append(("text", W_TEXT, ", ".join(bad)))
         elif t.product_ok and (req.diameter is None or (d_ok and t.length_ok)):
@@ -563,15 +563,15 @@ def decide_multi(ev: Evidence, req: Request, catalog=None, today: dt.date | None
     return CONFIRM, "not read yet", EMPTY
 
 
-COMBINE_WINDOW = 4       # bacaan berisi terakhir yang buktinya boleh digabung (TrackState.combined_match)
+COMBINE_WINDOW = 4       # latest non-empty reads whose evidence may be combined (TrackState.combined_match)
 
 
 def support(ev: Evidence, req: Request, catalog=None, today: dt.date | None = None,
             trust_unverified: bool = False) -> tuple[frozenset, bool]:
-    """Bukti SATU bacaan dipecah per sumber, untuk digabung antar bacaan kotak yang sama -> (atom yang cocok dengan
-    permintaan, ada yang bertentangan?). Atom: ("bc", gtin) barcode, ("gt", gtin) teks GTIN, "ref", dan per bagian
-    teks ukuran "tp" produk / "td" diameter / "tl" panjang. Bertentangan = aturan yang sama dengan decide_multi
-    (produk / ukuran / REF / GTIN lain, >1 GTIN, kedaluwarsa)."""
+    """The evidence of ONE read split per source, to be combined across reads of the same box -> (atoms agreeing with
+    the request, anything contradicting?). Atoms: ("bc", gtin) barcode, ("gt", gtin) GTIN text, "ref", and per part
+    of the size text "tp" product / "td" diameter / "tl" length. Contradicting = the same rules as decide_multi
+    (another product / size / REF / GTIN, >1 GTIN, expired)."""
     today = today or dt.date.today()
     if ev.too_far:
         return frozenset(), False
@@ -593,7 +593,7 @@ def support(ev: Evidence, req: Request, catalog=None, today: dt.date | None = No
                 contra = True
             else:
                 atoms.add("tp")
-                if req.diameter is None:                  # produk tanpa ukuran (mis. Sled Bag): nama saja = teks lengkap
+                if req.diameter is None:                  # product without a size (e.g. Sled Bag): the name alone = complete text
                     atoms.update(("td", "tl"))
                     if printed_date_agrees(ev, req):
                         atoms.add("pd")                      # owner decision 24-10: the requested printed date = second source
@@ -606,7 +606,7 @@ def support(ev: Evidence, req: Request, catalog=None, today: dt.date | None = No
                     else:
                         contra = True
             if not t.diameter_ok and t.diameter_hint is not None and _same(t.diameter_hint, req.diameter):
-                atoms.add("td")                            # petunjuk diameter: hanya menyepakati, tidak membantah
+                atoms.add("td")                            # diameter hint: only agrees, never contradicts
     for r in ev.refs:
         if _matches(r.product, r.diameter, r.length, req):
             atoms.add("ref")
@@ -618,7 +618,7 @@ def support(ev: Evidence, req: Request, catalog=None, today: dt.date | None = No
 
 
 def combined_score(atoms) -> tuple[int, set]:
-    """Skor bukti gabungan (bobot sama dengan decide_multi) -> (skor, GTIN yang terlibat)."""
+    """Combined evidence score (same weights as decide_multi) -> (score, GTINs involved)."""
     gtins = {a[1] for a in atoms if isinstance(a, tuple)}
     score = (W_BARCODE if any(isinstance(a, tuple) and a[0] == "bc" for a in atoms) else 0) \
         + (W_GTIN_TEXT if any(isinstance(a, tuple) and a[0] == "gt" for a in atoms) else 0) \
@@ -627,54 +627,54 @@ def combined_score(atoms) -> tuple[int, set]:
     return score, gtins
 
 
-# ------------------------------------------------------------------ konsistensi antar bacaan
+# ------------------------------------------------------------------ consistency across reads
 @dataclass
 class TrackState:
-    history: deque = field(default_factory=lambda: deque(maxlen=5))   # (keputusan, key)
-    support: deque = field(default_factory=lambda: deque(maxlen=5))   # (atom bukti, bertentangan?) sejajar history
+    history: deque = field(default_factory=lambda: deque(maxlen=5))   # (decision, key)
+    support: deque = field(default_factory=lambda: deque(maxlen=5))   # (evidence atoms, contradiction?) parallel to history
     last_text: str = ""
     last_reason: str = ""
     next_ocr_frame: int = 0
-    pending: bool = False              # crop box ini sedang dibaca OCR di thread latar belakang
-    inflight: int = 0                  # jumlah crop box ini yang sedang dibaca (target terkunci: sampai jumlah pembaca OCR)
-    gtin: str = ""                     # dari barcode / teks GTIN terakhir (untuk FEFO dan log)
+    pending: bool = False              # a crop of this box is being read by the OCR on a background thread
+    inflight: int = 0                  # crops of this box being read (locked target: up to the number of OCR readers)
+    gtin: str = ""                     # from the latest barcode / GTIN text (for FEFO and the log)
     lot: str = ""
     expiry: dt.date | None = None
-    logged: str = ""                   # keadaan stabil terakhir yang sudah dicatat ke log
-    stale: bool = False                # nomor kotak ini sempat diragukan (masuk layar lagi, pasangan lemah / longgar):
-                                       # bacaan lama tidak dipakai sampai ada satu bacaan baru (lihat SimpleTracker)
-    epoch: int = 0                     # naik setiap kali stale; bacaan dari crop yang diambil SEBELUMNYA tidak
-                                       # menghapus stale (OCR di thread latar bisa selesai terlambat)
-    tid: int = -1                      # nomor kotak (untuk log)
-    hint: float = 0.0                  # kemiripan tampilan dengan kotak yang dicari di inventaris (0..1, urutan baca)
-    hint_id: str = ""                  # kotak inventaris yang paling mirip
+    logged: str = ""                   # the last stable state already written to the log
+    stale: bool = False                # this box number was in doubt (re-entered the screen, weak / loose match):
+                                       # old reads are not used until there is one new read (see SimpleTracker)
+    epoch: int = 0                     # goes up on every stale; reads from crops taken BEFORE it do not
+                                       # clear stale (OCR on a background thread can finish late)
+    tid: int = -1                      # box number (for the log)
+    hint: float = 0.0                  # look similarity to the box searched for in the inventory (0..1, reading order)
+    hint_id: str = ""                  # the most similar inventory box
     hint_frame: int = -1000            # frame terakhir kemiripan dihitung
-    reads: int = 0                     # jumlah bacaan yang pernah masuk lewat add() (penanda "bacaan sesudah saat X")
-    evs: deque = field(default_factory=lambda: deque(maxlen=5))       # Evidence tiap bacaan, sejajar history
-    dates: deque = field(default_factory=lambda: deque(maxlen=5))     # tanggal tercetak tiap bacaan (tuple, bisa kosong)
-    expiry_src: str = ""               # asal `expiry`: "barcode" atau "teks" (tanggal tercetak, src/box_expiry.py)
+    reads: int = 0                     # number of reads ever added through add() (marks "reads after time X")
+    evs: deque = field(default_factory=lambda: deque(maxlen=5))       # Evidence of every read, parallel to history
+    dates: deque = field(default_factory=lambda: deque(maxlen=5))     # printed dates of every read (tuple, may be empty)
+    expiry_src: str = ""               # origin of `expiry`: "barcode" or "text" (printed date, src/box_expiry.py)
     look_p: float = -1.0               # product look model (src/box_product_id.py): p of the requested product, -1 = off
     look_top: str = ""                 # ... its top class and p, for logs
     look_other: int = 0                # ... model reads in a row sure of another product
     look_veto: str = ""                # ... set after `veto_reads` of them: a MATCH is held as CONFIRM (never the reverse)
 
     def mark_stale(self) -> None:
-        """Nomor kotak diragukan: SEMUA bacaan lama dibuang (bisa jadi milik kotak lain) dan bacaan dari crop yang
-        diambil sebelum saat ini tidak dipakai (epoch naik)."""
+        """Box number in doubt: ALL old reads are dropped (they may belong to another box) and reads from crops
+        taken before now are not used (epoch goes up)."""
         self.look_other, self.look_veto = 0, ""          # the model's cross-check belonged to the doubted box too
         if self.history or self.pending:
             self.history.clear()
             self.support.clear()
             self.evs.clear()
             self.dates.clear()
-            if self.expiry_src == "text":                # tanggal dari teks milik kotak yang mungkin lain
+            if self.expiry_src == "text":                # a date from text that may belong to another box
                 self.expiry, self.expiry_src = None, ""
             self.stale = True
             self.epoch += 1
 
     def add(self, decision, key, sup=None, ev=None) -> None:
-        """Satu bacaan baru: keputusan + key, dan (kalau ada) bukti per sumber dari src.box_verifier.support dan
-        Evidence-nya (supaya bisa diputuskan ulang untuk permintaan lain, lihat redecide)."""
+        """One new read: decision + key, and (when present) the per-source evidence from src.box_verifier.support and
+        its Evidence (so it can be decided again for another request, see redecide)."""
         if self.evs.maxlen != self.history.maxlen or len(self.evs) != len(self.history):
             self.evs = deque([None] * len(self.history), maxlen=self.history.maxlen)
         self.history.append((decision, key))
@@ -684,10 +684,10 @@ class TrackState:
         self.reads += 1
 
     def redecide(self, decide) -> bool:
-        """Permintaan berganti: setiap bacaan kotak ini diputuskan ulang dari Evidence-nya untuk permintaan baru
-        (`decide(ev)` -> (keputusan, alasan, key, support)). Bacaan yang Evidence-nya tidak tersimpan -> semua bacaan
-        dibuang (dibaca ulang). -> True kalau bacaan dipertahankan. Dulu setiap permintaan baru membuang SEMUA bacaan
-        rak dan mulai dari nol (+-10-20 s lagi per permintaan)."""
+        """The request changed: every read of this box is decided again from its Evidence for the new request
+        (`decide(ev)` -> (decision, reason, key, support)). A read whose Evidence was not kept -> all reads are
+        dropped (read again). -> True when the reads are kept. Before, every new request dropped ALL reads of the
+        shelf and started from zero (+-10-20 s more per request)."""
         evs = list(self.evs)
         self.logged, self.hint, self.hint_id, self.hint_frame = "", 0.0, "", -1000
         self.look_p, self.look_top, self.look_other, self.look_veto = -1.0, "", 0, ""
@@ -703,11 +703,11 @@ class TrackState:
         return True
 
     def combined_match(self, need: int, window: int | None = None) -> bool:
-        """Bukti dari beberapa bacaan kotak yang SAMA (nomor tidak diragukan) digabung: MATCH kalau di `window`
-        bacaan berisi terakhir TIDAK ada satu pun yang bertentangan / bukan target / kedaluwarsa, minimal `need`
-        bacaan ikut menyumbang bukti yang cocok, satu GTIN saja, dan skor gabungannya >= 2 (mis. teks ukuran di
-        satu bacaan + REF di bacaan lain). Kotak jauh sering terbaca sebagian per bacaan; tanpa digabung, MATCH
-        menunggu dua bacaan yang masing-masing lengkap (terukur 2,5 menit untuk satu kotak)."""
+        """Evidence from several reads of the SAME box (number not in doubt) combined: MATCH when within the latest
+        `window` non-empty reads NONE contradicts / is not the target / is expired, at least `need` reads contribute
+        agreeing evidence, a single GTIN, and the combined score is >= 2 (e.g. size text in one read + REF in
+        another). A far box is often read partly per read; without combining, MATCH waits for two reads that are each
+        complete (measured 2.5 minutes for one box)."""
         if self.stale or len(self.support) != len(self.history):
             return False
         rows = [(d, k, s) for (d, k), s in zip(self.history, self.support) if k != EMPTY][-(window or COMBINE_WINDOW):]
@@ -722,7 +722,7 @@ class TrackState:
         return score >= 2 and len(gtins) <= 1
 
     def combined_sources(self, window: int | None = None) -> str:
-        """Sumber bukti di jendela gabungan, untuk log / layar: mis. "teks + REF"."""
+        """Evidence sources in the combined window, for the log / screen: e.g. "teks + REF"."""
         rows = [s for (d, k), s in zip(self.history, self.support) if k != EMPTY][-(window or COMBINE_WINDOW):]
         atoms = frozenset().union(*[a for a, _ in rows]) if rows else frozenset()
         names = [n for n, ok in (("barcode", any(isinstance(a, tuple) and a[0] == "bc" for a in atoms)),
@@ -732,9 +732,9 @@ class TrackState:
         return " + ".join(names)
 
     def stable(self, need: int) -> str:
-        """MATCH/IGNORED/CANDIDATE kalau `need` bacaan BERISI terakhir sepakat; EXPIRED begitu terbaca.
-        Bacaan kosong (EMPTY: tidak terbaca / terlalu jauh, mis. tangan menutupi) dilewati, tapi 3 kali berturut-turut
-        -> CONFIRM. Bacaan berisi yang berbeda (kandidat, bertentangan, bukan target) tetap memutus kesepakatan."""
+        """MATCH/IGNORED/CANDIDATE when the latest `need` NON-EMPTY reads agree; EXPIRED as soon as it is read.
+        Empty reads (EMPTY: not read / too far, e.g. a hand covering) are skipped, but 3 in a row -> CONFIRM.
+        A different non-empty read (candidate, contradiction, not the target) still breaks the agreement."""
         if self.stale:
             return READING
         h = list(self.history)
@@ -773,23 +773,23 @@ class TrackState:
 
 
 def pick_fefo(states: dict, need: int):
-    """Dari kotak yang stabil MATCH, pilih yang kedaluwarsa paling dulu (FEFO); tanggal tidak diketahui
-    dipilih paling akhir. -> track id atau None."""
+    """Among the stable MATCH boxes, take the one that expires first (FEFO); an unknown date is taken
+    last. -> track id or None."""
     cands = [(tid, st) for tid, st in states.items() if st.stable(need) == MATCH]
     if not cands:
         return None
     return min(cands, key=lambda x: (x[1].expiry is None, x[1].expiry or dt.date.max, x[0]))[0]
 
 
-SAME_COLUMN = 0.3       # geser ke samping maks (x lebar kotak) untuk "kotak yang sama" (SimpleTracker._same_column)
-SAME_ALONG = 0.15       # geser memanjang maks (x panjang kotak)
-SAME_NESTED = 0.85      # ... atau deteksi yang lebih pendek >= 85 % berada di dalam rentang yang lain (terpotong)
-CALM_FRAC = 0.1         # kamera "tenang": gerak terukur < 0.1 x lebar kotak ...
-CALM_FRAMES = 5         # ... sekian frame berturut-turut (tripod: 0,1-1,5 px, lebar kotak +-45 px)
+SAME_COLUMN = 0.3       # max sideways shift (x box width) for "the same box" (SimpleTracker._same_column)
+SAME_ALONG = 0.15       # max lengthwise shift (x box length)
+SAME_NESTED = 0.85      # ... or the shorter detection lies >= 85 % inside the other's span (cut off)
+CALM_FRAC = 0.1         # camera "calm": measured motion < 0.1 x box width ...
+CALM_FRAMES = 5         # ... for this many frames in a row (tripod: 0.1-1.5 px, box width +-45 px)
 
 
 def _spine_geom(poly):
-    """-> (pusat, arah sisi panjang (vektor satuan), panjang, lebar) sebuah poligon 4 titik."""
+    """-> (centre, direction of the long side (unit vector), length, width) of a 4-point polygon."""
     q = np.asarray(poly, dtype=np.float32).reshape(-1, 2)[:4]
     e1, e2 = q[1] - q[0], q[2] - q[1]
     n1, n2 = float(np.linalg.norm(e1)), float(np.linalg.norm(e2))
@@ -798,15 +798,15 @@ def _spine_geom(poly):
 
 
 def _shift(old, new) -> tuple[float, float]:
-    """Pergeseran pusat deteksi baru terhadap posisi lama: (ke samping / lebar, memanjang / panjang)."""
+    """Shift of a new detection's centre from the old position: (sideways / width, lengthwise / length)."""
     c, ax, L, W = _spine_geom(old)
     v = _spine_geom(new)[0] - c
     return abs(float(v @ np.array([-ax[1], ax[0]]))) / W, abs(float(v @ ax)) / L
 
 
 def _offsets(old, new) -> str:
-    """Untuk log: beda deteksi baru terhadap posisi lama sebuah kotak (samping x lebar, memanjang x panjang,
-    sudut, rasio panjang) - apakah IoU turun karena sudut / panjang deteksi, atau kotaknya memang bergeser."""
+    """For the log: how a new detection differs from a box's old position (sideways x width, lengthwise x length,
+    angle, length ratio) - does the IoU drop because of the detection's angle / length, or did the box really move."""
     c, ax, L, W = _spine_geom(old)
     c2, ax2, L2, _ = _spine_geom(new)
     v = c2 - c
@@ -816,18 +816,20 @@ def _offsets(old, new) -> str:
 
 
 class SimpleTracker:
-    """Beri ID yang sama untuk kotak yang sama antar frame (cocokkan lewat IoU).
-    motion (2x3 affine dari frame sebelumnya ke frame ini, lihat src/box_motion.py): posisi track lama digeser
-    mengikuti gerakan kamera dulu, jadi kamera yang digerakkan tangan tidak membuat semua kotak dianggap baru
-    (bacaan OCR yang sudah terkumpul untuk kotak itu tetap tersimpan).
-    frame_size (w, h): kotak yang keluar layar (< 60 % luasnya di dalam frame) tidak dihitung "hilang"; posisinya
-    terus digeser mengikuti kamera sampai `max_out` frame, jadi rak bisa diperiksa per bagian dari dekat. Saat
-    masuk layar lagi, kotak itu hanya dicocokkan kalau pas (IoU >= reenter_iou) dan tidak ambigu.
-    Nomor kotak yang pasangannya diragukan (masuk layar lagi, IoU < sure_iou, atau lewat aturan longgar) -> stale:
-    bacaan lamanya tidak dipakai sampai dibaca ulang. Di rekaman w300 nomor kotak memang pernah pindah ke kotak
-    sebelah; dengan aturan ini bacaan kotak lama tidak pernah dipakai untuk kotak sebelah itu.
-    Kotak yang SEKOLOM (same_column, lihat _same_column): pusatnya tetap di tempat walau sudut / panjang deteksinya
-    berubah -> pasti kotak yang sama, tidak diragukan. Hanya saat kamera hampir diam (tripod) dan tidak ambigu."""
+    """Give the same ID to the same box across frames (matched by IoU).
+    motion (2x3 affine from the previous frame to this one, see src/box_motion.py): old track positions are shifted
+    with the camera motion first, so a hand-moved camera does not make every box count as new (the OCR reads
+    already collected for that box are kept).
+    frame_size (w, h): a box leaving the screen (< 60 % of its area inside the frame) is not counted "lost"; its
+    position keeps being shifted with the camera up to `max_out` frames, so the shelf can be checked part by part
+    close up. When it enters the screen again, the box is only matched when it fits (IoU >= reenter_iou) and is not
+    ambiguous.
+    A box number whose match is in doubt (re-entered the screen, IoU < sure_iou, or through the loose rule) -> stale:
+    its old reads are not used until it is read again. In w300 recordings a box number did move to the neighbouring
+    box; with this rule the old box's reads are never used for that neighbour.
+    A box in the SAME COLUMN (same_column, see _same_column): its centre stays in place although the detection's angle
+    / length changes -> certainly the same box, not in doubt. Only while the camera is almost still (tripod) and
+    not ambiguous."""
 
     def __init__(self, iou_thr: float = 0.3, max_missed: int = 15, history: int = 5, iom_thr: float = 0.8,
                  max_out: int = 100, reenter_iou: float = 0.5, sure_iou: float = 0.5,
@@ -835,36 +837,36 @@ class SimpleTracker:
         self.iou_thr, self.max_missed, self.history, self.iom_thr = iou_thr, max_missed, history, iom_thr
         self.max_out, self.reenter_iou, self.sure_iou = max_out, reenter_iou, sure_iou
         self.same_column = same_column
-        self.calm = 0                                  # frame berturut-turut dengan kamera tenang
-        self.by_column: list[tuple[int, int, float]] = []   # (nomor, deteksi, IoU) diputuskan aturan sekolom (log)
+        self.calm = 0                                  # consecutive frames with a calm camera
+        self.by_column: list[tuple[int, int, float]] = []   # (number, detection, IoU) decided by the same-column rule (log)
         self.residual: dict[int, np.ndarray] = {}
         self.doubted: list[tuple[int, str]] = []
         self.tracks: dict[int, dict] = {}
         self._next = 1
 
     def reset(self) -> None:
-        """Lupakan semua kotak (posisi kamera tidak diketahui lagi). Nomor baru tidak pernah mengulang nomor lama."""
+        """Forget every box (the camera position is no longer known). New numbers never repeat old ones."""
         self.tracks.clear()
 
     def _same_column(self, polys) -> set:
-        """Pasangan (nomor, deteksi) yang PASTI kotak yang sama menurut letak pusatnya: bergeser ke samping
-        <= same_column x lebar kotak dan memanjang <= SAME_ALONG x panjangnya, lebar mirip (bukan dua punggung
-        tergabung), dan tidak ada deteksi / nomor lain dalam 0,6 x lebar (tidak ambigu).
-        Punggung kotak sempit dan tinggi: sudut deteksi yang berubah 4-5 derajat saja (kotak miring di rak) membuat
-        IoU < 0,5 walau kotaknya diam (uji tripod 30-09: 25 nomor diragukan dalam 1 menit, kamera geser 0,1-1,5 px,
-        AMBIL baru 39,5 s). Terukur di rekaman w300 saat kamera diam: kotak yang sama bergeser ke samping <= 0,12 x
-        lebar (p99), kotak sebelah >= 0,86 x lebar (p5).
-        HANYA saat kamera tenang (tripod): gerak terukur < CALM_FRAC x lebar kotak selama CALM_FRAMES frame
-        berturut-turut. Replay rekaman kamera dipegang: dengan syarat lama (gerak < 0,5 x lebar kotak itu) 3 nomor
-        kotak pindah ke kotak sebelah tanpa diragukan - saat kamera diayun cepat gerak terukur bisa jauh lebih kecil
-        dari gerak sebenarnya. Saat kamera bergerak aturan IoU biasa yang dipakai.
-        Kotak yang TERBELAH (lengan melintang di depan rak: uji_01 30-09, tiap kotak jadi potongan atas dan bawah di
-        kolom yang sama) = satu kotak: nomornya ikut potongan terpanjang; saat menyatu lagi deteksi utuh ikut nomor
-        yang paling banyak bacaannya. -> (pasangan yang PASTI kotak yang sama, termasuk semua potongan; pasangan
-        untuk mencocokkan nomor, paling banyak satu per nomor dan per deteksi)."""
+        """Pairs (number, detection) that are CERTAINLY the same box by the position of their centre: shifted sideways
+        <= same_column x box width and lengthwise <= SAME_ALONG x its length, similar width (not two spines
+        merged), and no other detection / number within 0.6 x width (not ambiguous).
+        Box spines are narrow and tall: a detection angle changing by just 4-5 degrees (a box tilted on the shelf)
+        makes the IoU < 0.5 although the box is still (tripod test 30 Sep: 25 numbers in doubt in 1 minute, camera
+        shift 0.1-1.5 px, PICK only after 39.5 s). Measured on w300 recordings with a still camera: the same box shifts
+        sideways <= 0.12 x width (p99), a neighbour >= 0.86 x width (p5).
+        ONLY while the camera is calm (tripod): measured motion < CALM_FRAC x box width for CALM_FRAMES frames in a
+        row. Replay of a hand-held recording: with the old condition (motion < 0.5 x that box's width) 3 box numbers
+        moved to the neighbouring box without doubt - when the camera swings fast the measured motion can be much
+        smaller than the real one. While the camera moves the ordinary IoU rule is used.
+        A SPLIT box (an arm across the front of the shelf: uji_01 30 Sep, every box became a top and a bottom piece
+        in the same column) = one box: its number follows the longest piece; when it joins again the whole detection
+        takes the number with the most reads. -> (pairs that are CERTAINLY the same box, all pieces included; pairs
+        for number matching, at most one per number and per detection)."""
         if not self.same_column or not polys or not self.tracks:
             return set(), set()
-        # sekaligus untuk semua deteksi (numpy): +-500 pasangan per frame di rak 20 kotak
+        # for all detections at once (numpy): +-500 pairs per frame on a shelf of 20 boxes
         corners = np.asarray([np.asarray(p, dtype=np.float32).reshape(-1, 2)[:4] for p in polys])   # (N, 4, 2)
         centers = corners.mean(axis=1)
         widths = np.asarray([_spine_geom(p)[3] for p in polys], dtype=np.float32)
@@ -876,42 +878,42 @@ class SimpleTracker:
             nrm = np.array([-ax[1], ax[0]], dtype=np.float32)
             v = centers - c
             lat, along = np.abs(v @ nrm) / W, np.abs(v @ ax) / L
-            a = (np.asarray(t["poly"], dtype=np.float32).reshape(-1, 2)[:4] - c) @ ax        # rentang kotak lama
+            a = (np.asarray(t["poly"], dtype=np.float32).reshape(-1, 2)[:4] - c) @ ax        # span of the old box
             b = (corners - c) @ ax                                                              # (N, 4)
             over = np.minimum(a.max(), b.max(axis=1)) - np.maximum(a.min(), b.min(axis=1))
             nest = np.maximum(over, 0.0) / np.maximum(np.minimum(np.ptp(a), np.ptp(b, axis=1)), 1.0)
-            for i in np.flatnonzero((lat <= 0.6) & (nest > 0)):   # sekolom dan bertumpang sepanjang sumbu: pesaing
+            for i in np.flatnonzero((lat <= 0.6) & (nest > 0)):   # same column and overlapping along the axis: rivals
                 i = int(i)
                 near_t.setdefault(tid, []).append(i)
                 near_d.setdefault(i, []).append(tid)
-                # potongan / bagian kotak yang sama: satu kolom dan seluruhnya di dalam rentang yang lain
+                # pieces / parts of the same box: one column and entirely inside the other's span
                 piece = bool(lat[i] <= self.same_column and nest[i] >= SAME_NESTED)
-                # pusat tetap, atau hanya terpotong / memanjang di sepanjang sumbunya (lengan menutupi bagian atas:
-                # uji 30-09 5-11 kotak sekaligus, panjang x0,4 lalu x2,0, ke samping 0,00-0,08 x lebar)
+                # centre in place, or only cut / lengthened along its axis (an arm covering the top part:
+                # test 30 Sep 5-11 boxes at once, length x0.4 then x2.0, sideways 0.00-0.08 x width)
                 same = bool(lat[i] <= self.same_column and (along[i] <= SAME_ALONG or nest[i] >= SAME_NESTED)
                             and 0.6 <= widths[i] / W <= 1.6)
-                # satu-satunya nomor dan deteksi di kolom ini: tumpang >= 50 % sepanjang sumbu sudah cukup (uji_01:
-                # lengan membuat deteksi bergeser 0,28 x panjang, ke samping hanya 0,03 x lebar)
+                # the only number and detection in this column: an overlap >= 50 % along the axis is enough (uji_01:
+                # the arm shifted the detection 0.28 x length, sideways only 0.03 x width)
                 alone = bool(lat[i] <= self.same_column and nest[i] >= 0.5 and 0.6 <= widths[i] / W <= 1.6)
                 info[(tid, i)] = (same, piece, float(over[i]), alone)
 
-        def rank(t):                                  # nomor "tertua": bacaan terbanyak, lalu nomor terkecil
+        def rank(t):                                  # the "oldest" number: most reads, then the smallest number
             st = self.tracks[t]["state"]
             return (len(st.history), st.reads, -t)
 
         ok, assign = set(), set()
         for tid, dets in near_t.items():
             if len(dets) == 1 and len(near_d[dets[0]]) == 1 and info[(tid, dets[0])][3]:
-                ok.add((tid, dets[0]))                          # satu-satunya di kolom ini
+                ok.add((tid, dets[0]))                          # the only one in this column
                 assign.add((tid, dets[0]))
                 continue
             if len(dets) == 1:
                 i = dets[0]
-            elif all(info[(tid, j)][1] for j in dets):              # terbelah: semua deteksi potongan kotak ini
+            elif all(info[(tid, j)][1] for j in dets):              # split: every detection is a piece of this box
                 ok.update((tid, j) for j in dets if info[(tid, j)][0])
-                i = max(dets, key=lambda j: info[(tid, j)][2])        # nomor ikut potongan terpanjang
+                i = max(dets, key=lambda j: info[(tid, j)][2])        # the number follows the longest piece
             else:
-                continue                                              # ambigu (kotak sebelah ikut di kolom ini)
+                continue                                              # ambiguous (a neighbour is in this column too)
             if not info[(tid, i)][0]:
                 continue
             trks = near_d[i]
@@ -921,9 +923,9 @@ class SimpleTracker:
         return ok, assign
 
     def update(self, polys: list, motion=None, frame_size=None) -> list[int]:
-        self.residual = {}                            # posisi deteksi - posisi perkiraan (px), per nomor kotak
-        self.doubted = []                             # (nomor, alasan) nomor kotak yang diragukan di frame ini (log)
-        moved = {}                                    # berapa px gerak kamera menggeser tiap kotak lama
+        self.residual = {}                            # detection position - estimated position (px), per box number
+        self.doubted = []                             # (number, reason) box numbers in doubt in this frame (log)
+        moved = {}                                    # how many px the camera motion shifted each old box
         if motion is not None:
             A = np.asarray(motion, dtype=np.float32)
             for tid, t in self.tracks.items():
@@ -934,7 +936,7 @@ class SimpleTracker:
         weak = set()
         iou = {(tid, i): poly_iou(t["poly"], p) for tid, t in self.tracks.items() for i, p in enumerate(polys)}
         iom = {k: poly_iom(self.tracks[k[0]]["poly"], polys[k[1]]) for k, v in iou.items() if v > 0}
-        # kotak yang baru masuk layar lagi: hanya pasangan yang pas dan tidak ambigu yang boleh dipakai
+        # boxes just back on the screen: only pairs that fit and are not ambiguous may be used
         for tid, t in self.tracks.items():
             if not t.get("was_out"):
                 continue
@@ -944,13 +946,13 @@ class SimpleTracker:
                 if not ok:
                     iou[(tid, i)] = 0.0
                     iom.pop((tid, i), None)
-        # satu deteksi menutupi >= 2 kotak lama yang BERBEDA (tidak saling tumpang tindih: dua punggung terdeteksi
-        # jadi satu) -> kotak baru, tidak mewarisi bacaan. Dua track di tempat yang sama (track aktif + track lama
-        # yang belum dihapus) bukan penggabungan.
+        # one detection covering >= 2 DIFFERENT old boxes (not overlapping each other: two spines detected as one)
+        # -> a new box, it does not inherit reads. Two tracks in the same place (an active track + an old track not
+        # deleted yet) are not a merge.
         merged = set()
         for i in range(len(polys)):
             inside = [tid for (tid, j), v in iom.items() if j == i and v >= self.iom_thr]
-            # dua kotak BERSEBELAHAN; potongan atas dan bawah satu kotak (terbelah lengan) bukan penggabungan
+            # two boxes SIDE BY SIDE; the top and bottom pieces of one box (split by an arm) are not a merge
             if any(poly_iou(self.tracks[a]["poly"], self.tracks[b]["poly"]) < self.iou_thr
                    and _shift(self.tracks[a]["poly"], self.tracks[b]["poly"])[0] > self.same_column
                    for k, a in enumerate(inside) for b in inside[k + 1:]):
@@ -959,15 +961,15 @@ class SimpleTracker:
         calm = bool(widths) and (np.median(list(moved.values())) if moved else 0.0) < CALM_FRAC * np.median(widths)
         self.calm = self.calm + 1 if calm else 0
         ok, assign = self._same_column(polys) if self.calm >= CALM_FRAMES else (set(), set())
-        # perkiraan posisi yang meleset bersama (gerak kamera salah ukur): pasangan yang pasti pun bergeser ke samping
-        # -> aturan sekolom tidak dipakai di frame ini
+        # position estimates that miss together (camera motion measured wrong): even the certain pairs shift sideways
+        # -> the same-column rule is not used in this frame
         sure = [_shift(self.tracks[t]["poly"], polys[i])[0] for (t, i), v in iou.items() if v >= self.sure_iou]
         if ok and len(sure) >= 3 and float(np.median(sure)) > CALM_FRAC:
             ok, assign = set(), set()
         used_t, used_i = set(), set(merged)
         why = {}
         self.by_column = []
-        # kotak yang sama menurut kolomnya dicocokkan lebih dulu: sudut / panjang deteksi berubah, terpotong, terbelah
+        # the same box by its column is matched first: detection angle / length changed, cut off, split
         for tid, i in sorted(assign):
             if tid in used_t or i in used_i:
                 continue
@@ -987,10 +989,10 @@ class SimpleTracker:
                 if (tid, i) in ok:
                     self.by_column.append((tid, i, v))
                 else:
-                    weak.add(tid)                    # pasangan lemah: bisa jadi kotak sebelah
+                    weak.add(tid)                    # a weak pair: may be the neighbouring box
                     why[tid] = f"weak pair IoU {v:.2f} ({_offsets(self.tracks[tid]['poly'], polys[i])})"
-        # cadangan: kotak yang sama terdeteksi terpotong / lebih panjang (IoU turun, tapi satu hampir di dalam yang
-        # lain). Hanya kalau pasangannya TIDAK ambigu, supaya bacaan tidak pernah pindah ke kotak sebelah.
+        # fallback: the same box detected cut off / longer (IoU drops, but one lies almost inside the
+        # other). Only when the pair is NOT ambiguous, so reads never move to the neighbouring box.
         loose = [(tid, i) for (tid, i), v in iom.items()
                  if v >= self.iom_thr and tid not in used_t and i not in used_i]
         for tid, i in loose:
@@ -1015,14 +1017,14 @@ class SimpleTracker:
                 t["out"] = 0
                 if t["state"].history or t["state"].pending:
                     self.doubted.append((ids[i], why.get(ids[i], "back on screen")))
-                t["state"].mark_stale()              # nomor kotak diragukan: bacaan lama tidak dipakai lagi
+                t["state"].mark_stale()              # box number in doubt: old reads are not used any more
         self._update_still()
         for tid in list(self.tracks):
             if tid in ids:
                 continue
             t = self.tracks[tid]
             if frame_size is not None and inside_fraction(t["poly"], frame_size) < 0.6:
-                t["was_out"] = True                  # di luar layar: bukan "hilang", posisinya terus diikuti
+                t["was_out"] = True                  # off screen: not "lost", its position keeps being followed
                 t["out"] = t.get("out", 0) + 1
                 if t["out"] > self.max_out:
                     del self.tracks[tid]
@@ -1033,9 +1035,9 @@ class SimpleTracker:
         return ids
 
     def _update_still(self) -> None:
-        """Kotak di RAK diam terhadap kotak-kotak lain; kotak yang dipegang tangan / ditarik tidak. Selisih posisi
-        (deteksi - perkiraan) dikurangi median semua kotak (= galat gerak kamera bersama), dirata-rata (EMA) dan
-        dibanding lebar kotak. `still` = berapa frame berturut-turut kotak itu diam terhadap rak."""
+        """A box ON THE SHELF is still relative to the other boxes; a box held in a hand / being pulled is not. The
+        position difference (detection - estimate) minus the median of all boxes (= the shared camera-motion error),
+        averaged (EMA) and compared with the box width. `still` = how many frames in a row the box was still."""
         if len(self.residual) < 3:
             return
         shared = np.median(np.asarray(list(self.residual.values())), axis=0)
@@ -1047,7 +1049,7 @@ class SimpleTracker:
             t["still"] = t.get("still", 0) + 1 if t["jit"] < STILL_JIT else 0
 
     def visible(self, frame_size) -> list[int]:
-        """Track yang posisinya (setelah digeser) ada di dalam layar."""
+        """Tracks whose (shifted) position is inside the screen."""
         return [tid for tid, t in self.tracks.items() if inside_fraction(t["poly"], frame_size) >= 0.6]
 
     def state(self, tid: int) -> TrackState:

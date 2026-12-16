@@ -1,22 +1,22 @@
 """
-Gerakan kamera antar frame (kamera dipegang tangan / di lengan robot): affine 2x3 dari frame acuan ke frame
-ini, dari optical flow titik sudut pada gambar kecil (lebar 480 px, sekitar 5-10 ms di CPU).
+Camera motion between frames (hand-held camera / camera on the robot arm): a 2x3 affine from the reference frame to
+this frame, from optical flow of corner points on a small image (480 px wide, about 5-10 ms on the CPU).
 
-Dipakai untuk dua hal:
-  - tracker: posisi kotak lama digeser dulu sebelum dicocokkan (ID kotak tidak berganti saat kamera bergerak)
-  - OCR: frame yang diambil saat kamera bergerak cepat buram karena gerakan -> tidak dikirim ke OCR
+Used for two things:
+  - tracker: old box positions are shifted first before matching (box IDs do not change while the camera moves)
+  - OCR: frames taken while the camera moves fast are motion-blurred -> not sent to the OCR
 
-Pengaman (kotak identik berjejer = pola berulang, gerakan bisa "melompat" satu kotak):
-  - tiap titik dilacak maju lalu mundur; titik yang tidak kembali ke tempat asalnya dibuang
-  - kalau gerakan gagal diukur, frame acuan TIDAK diganti: frame berikutnya diukur dari frame terakhir yang
-    berhasil, jadi rantai posisi kotak tidak terputus. `fails` = berapa frame berturut-turut gagal.
+Safeguards (identical boxes side by side = a repeating pattern, the motion can "jump" by one box):
+  - each point is tracked forward then backward; points that do not return to where they started are dropped
+  - when the motion cannot be measured, the reference frame is NOT replaced: the next frame is measured from the last
+    successful frame, so the chain of box positions is not broken. `fails` = how many frames in a row failed.
 """
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
-FB_MAX_PX = 1.0          # galat maju-mundur maksimum (px gambar kecil)
+FB_MAX_PX = 1.0          # maximum forward-backward error (px of the small image)
 MIN_POINTS = 12
 MIN_INLIERS = 10
 
@@ -31,26 +31,26 @@ class MotionEstimator:
         self.prev, self.fails = None, 0
 
     def update(self, frame: np.ndarray):
-        """-> (affine 2x3 dari frame acuan ke frame ini dalam piksel frame asli, atau None;
-               pergeseran median dalam piksel frame asli, inf kalau gagal diukur)."""
+        """-> (2x3 affine from the reference frame to this frame in original-frame pixels, or None;
+               median shift in original-frame pixels, inf when it could not be measured)."""
         s = self.width / frame.shape[1]
         g = cv2.cvtColor(cv2.resize(frame, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         prev = self.prev
         if prev is None or prev.shape != g.shape:
             self.prev, self.fails = g, 0
-            return None, 0.0                                   # frame pertama: belum ada pembanding
+            return None, 0.0                                   # first frame: nothing to compare with yet
         M, shift = self._estimate(prev, g)
         if M is None:
-            self.fails += 1                                    # acuan tetap frame terakhir yang berhasil
+            self.fails += 1                                    # the reference stays the last successful frame
             return None, float("inf")
         self._undo = (prev, self.fails)
         self.prev, self.fails = g, 0
-        M[:, 2] /= s                                           # translasi ke piksel frame asli
+        M[:, 2] /= s                                           # translation in original-frame pixels
         return M, shift / s
 
     def reject(self) -> None:
-        """Gerakan yang baru diukur ternyata tidak masuk akal (lihat consistent): dianggap gagal diukur, acuan
-        kembali ke frame sebelumnya."""
+        """The motion just measured turned out to be implausible (see consistent): treated as not measured, the
+        reference goes back to the previous frame."""
         prev, fails = getattr(self, "_undo", (self.prev, self.fails))
         self.prev, self.fails = prev, fails + 1
 
@@ -81,12 +81,12 @@ def _centers_sides(polys):
 
 
 def consistent(prev_polys, polys, motion, tol: float = 0.35, min_boxes: int = 5) -> bool:
-    """Gerakan kamera terukur cocok dengan kotak-kotak yang terdeteksi? Kotak yang terlihat di frame sebelumnya
-    digeser dengan `motion` lalu dicari deteksinya (pusat dalam `tol` x lebar kotak). Tangan yang bergerak di depan
-    kamera DIAM bisa membuat optical flow salah sekali (dugaan dari uji 30-09: banyak nomor kotak diragukan
-    sekaligus saat tangan meraih kotak). Salah = dengan gerakan itu jauh lebih sedikit kotak yang ketemu daripada
-    tanpa gerakan -> frame ini dianggap "gerakan tidak terukur" (kotak tidak dicocokkan ke nomor lama). "Tanpa
-    gerakan" TIDAK pernah dipakai sebagai gantinya (kotak berjejer bisa tampak cocok bergeser satu kotak)."""
+    """Does the measured camera motion agree with the detected boxes? Boxes seen in the previous frame are shifted
+    by `motion`, then their detections are searched (centre within `tol` x box width). A hand moving in front of a
+    STILL camera can make the optical flow wrong once (suspected from the 30 Sep test: many box numbers in doubt at
+    once while a hand reached for a box). Wrong = with that motion far fewer boxes are found than without motion ->
+    this frame counts as "motion not measured" (boxes are not matched to old numbers). "No motion" is NEVER used
+    instead (boxes side by side can look matched shifted by one box)."""
     if motion is None or len(prev_polys) < min_boxes or len(polys) < min_boxes:
         return True
     pc, ps = _centers_sides(prev_polys)
@@ -94,10 +94,10 @@ def consistent(prev_polys, polys, motion, tol: float = 0.35, min_boxes: int = 5)
     A = np.asarray(motion, dtype=np.float32)
     moved = pc @ A[:, :2].T + A[:, 2]
     if float(np.median(np.linalg.norm(moved - pc, axis=1) / ps)) < tol:
-        return True                                                        # gerakan kecil: keduanya sama saja
+        return True                                                        # small motion: both are the same
 
     def fit(c):
-        # bagian DETEKSI yang punya kotak lama di dekatnya (kotak yang tertutup tangan tidak ikut dinilai)
+        # the DETECTIONS that have an old box near them (boxes covered by a hand are not judged)
         d = np.linalg.norm(dc[:, None, :] - c[None, :, :], axis=2).min(axis=1)
         return float(np.mean(d <= tol * ds))
 

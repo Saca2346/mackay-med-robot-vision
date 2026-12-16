@@ -1,18 +1,18 @@
 """
-Inventaris rak: SETIAP kotak fisik di rak tercatat dengan identitasnya (produk, ukuran, GTIN, LOT, kedaluwarsa),
-gambar punggungnya, dan siapa yang memeriksanya. Dipakai dalam tiga langkah (scripts/rak_inventaris.py):
+Shelf inventory: EVERY physical box on the shelf is recorded with its identity (product, size, GTIN, LOT, expiry),
+a picture of its spine, and who checked it. Used in three steps:
 
-  1. pindai  (sebelum hari operasi, tanpa tekanan waktu) - kamera menyisir rak; tiap kotak dibaca berkali-kali dan
-             identitasnya baru DITETAPKAN kalau >= 2 bukti independen sepakat (aturan yang sama dengan verifikasi
-             permintaan: barcode = 2, teks ukuran = 1, REF = 1, teks GTIN = 1) tanpa satu pun bacaan bertentangan.
-             Hasilnya DRAF; kotak yang tidak bisa ditetapkan ditandai "perlu dicek".
-  2. cek     perawat memeriksa tiap kotak (gambar + data) dan mengonfirmasi / mengoreksi. Hanya entri yang
-             diperiksa orang yang dipakai saat operasi. Kalau daftar isi rak sudah ada (impor), hasil pindai
-             dicocokkan ke daftar itu: kotak yang kurang / lebih langsung terlihat.
-  3. operasi (scripts/test_webcam_box.py --inventaris) - permintaan "angiolite 2.5 x 29": kotak yang dicari sudah
-             diketahui dari inventaris (FEFO: kedaluwarsa paling dulu), dicari di rak lewat CIRI TAMPILAN punggungnya
-             (warna per bagian), bukan lewat posisi lama, jadi kotak yang dipindah tetap ketemu. Kotak itu tetap
-             diverifikasi ulang (barcode / teks + REF) sebelum AMBIL; ciri tampilan hanya menentukan urutan baca.
+  1. scan     (before the day of the operation, no time pressure) - the camera sweeps the shelf; each box is read many
+              times and its identity is only SET when >= 2 independent sources agree (the same rule as request
+              verification: barcode = 2, size text = 1, REF = 1, GTIN text = 1) with no read contradicting.
+              The result is a DRAFT; boxes whose identity cannot be set are marked "to be checked".
+  2. check    a nurse checks every box (picture + data) and confirms / corrects it. Only entries checked by a person
+              are used during the operation. When a list of the shelf's contents already exists (import), the scan
+              result is matched to that list: missing / extra boxes show at once.
+  3. operation (scripts/test_webcam_box.py --inventaris) - request "angiolite 2.5 x 29": the box to fetch is already
+              known from the inventory (FEFO: earliest expiry first) and is searched on the shelf by the LOOK of its
+              spine (colour per section), not by its old position, so a moved box is still found. That box is still
+              verified again (barcode / text + REF) before PICK; the look only sets the reading order.
 """
 from __future__ import annotations
 
@@ -27,17 +27,17 @@ import numpy as np
 from src.box_verifier import NO_SIZE, Evidence, Request, brand_of, combined_score, support
 
 # ------------------------------------------------------------------ data
-STATUS_DRAF = "draf"                  # dari pindai, belum diperiksa orang
-STATUS_CEK = "perlu_dicek"            # pindai tidak bisa menetapkan identitas (bukti kurang / bertentangan)
-STATUS_OK = "terverifikasi"           # diperiksa perawat: DIPAKAI saat operasi
-STATUS_DAFTAR = "belum_dipetakan"     # dari daftar isi rak (impor), belum ditemukan di rak
-STATUS_DIAMBIL = "diambil"            # sudah diambil robot (TERAMBIL) - tidak dicari lagi
+STATUS_DRAF = "draf"                  # draft: from the scan, not checked by a person yet
+STATUS_CEK = "perlu_dicek"            # to be checked: the scan could not set the identity (too little / conflicting evidence)
+STATUS_OK = "terverifikasi"           # verified: checked by a nurse, USED during the operation
+STATUS_DAFTAR = "belum_dipetakan"     # not mapped: from the shelf contents list (import), not found on the shelf yet
+STATUS_DIAMBIL = "diambil"            # taken: already taken by the robot (TERAMBIL) - not searched again
 ACTIVE = (STATUS_OK,)
 
 
 @dataclass
 class InvBox:
-    box_id: str                                   # K01, K02, ... (nomor tetap, tidak berubah walau kotak dipindah)
+    box_id: str                                   # K01, K02, ... (fixed number, unchanged when the box is moved)
     product: str = ""
     diameter: float | None = None
     length: float | None = None
@@ -46,9 +46,9 @@ class InvBox:
     lot: str = ""
     expiry: str = ""                              # YYYY-MM-DD
     status: str = STATUS_DRAF
-    sources: str = ""                             # bukti saat pindai, mis. "barcode + teks + REF (5 bacaan)"
-    order: int = 0                                # urutan kiri -> kanan saat dipindai (petunjuk, bukan kunci)
-    thumb: str = ""                               # gambar punggung (relatif ke folder inventaris)
+    sources: str = ""                             # evidence during the scan, e.g. "barcode + teks + REF (5 bacaan)"
+    order: int = 0                                # left -> right order in the scan (a hint, not a key)
+    thumb: str = ""                               # spine picture (relative to the inventory folder)
     sig: str = ""                                 # ciri tampilan (angka dipisah spasi)
     pos: str = ""                                 # shelf map (rak_inventaris.py peta): "x y w" of the spine centre and
                                                   # width as fractions of the camera frame (target lock, box_lock.py)
@@ -91,8 +91,8 @@ class Inventory:
                     self.boxes[b.box_id] = b
 
     def reload(self) -> None:
-        """Baca ulang dari file. Program uji memegang inventaris selama berjalan; tanpa ini `rak_inventaris kembali`
-        yang dijalankan di jendela lain tertimpa oleh salinan lama saat TERAMBIL berikutnya disimpan."""
+        """Read again from the file. The test program holds the inventory while it runs; without this a
+        `rak_inventaris kembali` run in another window is overwritten by the old copy when the next TERAMBIL is saved."""
         self.boxes = Inventory(self.path).boxes
 
     def save(self) -> None:
@@ -116,8 +116,8 @@ class Inventory:
         return self.dir / b.thumb
 
     def candidates(self, req: Request, today: dt.date | None = None) -> list[InvBox]:
-        """Kotak TERVERIFIKASI yang cocok dengan permintaan, urut FEFO (kedaluwarsa paling dulu; tanpa tanggal
-        paling akhir). Kotak kedaluwarsa tidak ikut."""
+        """VERIFIED boxes matching the request, in FEFO order (earliest expiry first; no date last).
+        Expired boxes are left out."""
         today = today or dt.date.today()
         want = getattr(req, "expiry", None)            # request for one specific box among identical ones
         out = [b for b in self.boxes.values() if b.status in ACTIVE and b.product == req.product
@@ -134,15 +134,15 @@ class Inventory:
         return c
 
 
-# ------------------------------------------------------------------ identitas dari beberapa bacaan (tanpa permintaan)
+# ------------------------------------------------------------------ identity from several reads (no request)
 def candidate_keys(ev: Evidence, catalog=None) -> set:
-    """Identitas (produk, diameter, panjang) yang DIUSULKAN oleh satu bacaan: teks ukuran lengkap, REF, atau GTIN
-    di katalog terverifikasi."""
+    """Identities (product, diameter, length) PROPOSED by one read: a complete size text, a REF, or a GTIN in the
+    verified catalogue."""
     keys = set()
     t = ev.text
     if t is not None and t.product_ok:
         if t.product in NO_SIZE:
-            keys.add((t.product, None, None))            # produk tanpa ukuran (Sled Bag): nama saja = teks lengkap
+            keys.add((t.product, None, None))            # product without a size (Sled Bag): the name alone = complete text
         elif t.diameter_ok and t.length_ok:
             keys.add((t.product, t.diameter, t.length))
     for r in ev.refs:
@@ -155,15 +155,15 @@ def candidate_keys(ev: Evidence, catalog=None) -> set:
 
 
 def pieced_keys(evs: list) -> set:
-    """Identitas yang dirangkai dari POTONGAN teks beberapa bacaan (produk dari satu bacaan, diameter / panjang dari
-    bacaan lain). Kombinasi yang salah gugur sendiri di identify(): bacaan dengan angka lain = bertentangan."""
+    """Identities assembled from text FRAGMENTS of several reads (product from one read, diameter / length from
+    another). A wrong combination drops out by itself in identify(): a read with other numbers = a contradiction."""
     prods, dias, lens = set(), set(), set()
     for e in evs:
         t = e.text
         if t is None:
             continue
         if t.product_ok and t.product in NO_SIZE:
-            continue                                     # sudah jadi identitas utuh di candidate_keys
+            continue                                     # already a whole identity in candidate_keys
         if t.product_ok and t.product:
             prods.add(t.product)
         if t.diameter_ok and t.diameter is not None:
@@ -174,12 +174,11 @@ def pieced_keys(evs: list) -> set:
 
 
 def identify(evs: list, catalog=None, need: int = 2, today: dt.date | None = None) -> tuple:
-    """Bacaan-bacaan SATU kotak (nomor tidak diragukan) -> (identitas | None, sumber, catatan).
-    PASTI kalau: >= `need` bacaan menyumbang bukti yang cocok, skor gabungan >= 2 (barcode 2 / teks ukuran 1 /
-    REF 1 / teks GTIN 1), satu GTIN saja, TIDAK ADA bacaan yang bertentangan, dan tidak ada identitas lain yang juga
-    memenuhi syarat. Kalau tidak ada yang pasti: USULAN (sumber diawali "USULAN") bila tepat satu identitas punya
-    teks ukuran lengkap dari >= `need` bacaan tanpa pertentangan - untuk dicek teliti oleh perawat, tidak pernah
-    dipakai sebelum dicek."""
+    """The reads of ONE box (number not in doubt) -> (identity | None, sources, note).
+    CERTAIN when: >= `need` reads contribute matching evidence, combined score >= 2 (barcode 2 / size text 1 /
+    REF 1 / GTIN text 1), a single GTIN, NO read contradicts, and no other identity also qualifies. When nothing is
+    certain: a PROPOSAL (sources start with "USULAN") when exactly one identity has a complete size text from
+    >= `need` reads without contradiction - for a nurse to check carefully, never used before it is checked."""
     evs = [e for e in evs if not e.too_far]
     keys = set().union(*[candidate_keys(e, catalog) for e in evs]) if evs else set()
     keys |= pieced_keys(evs)
@@ -218,7 +217,7 @@ def identify(evs: list, catalog=None, need: int = 2, today: dt.date | None = Non
 
 
 def codes_for(evs: list, key, catalog=None) -> tuple[str, str, str]:
-    """GTIN / LOT / kedaluwarsa dari barcode yang cocok dengan identitas `key` -> (gtin, lot, 'YYYY-MM-DD')."""
+    """GTIN / LOT / expiry from a barcode matching the identity `key` -> (gtin, lot, 'YYYY-MM-DD')."""
     for e in reversed(evs):
         for c in e.codes:
             ent = catalog.get(c.gtin) if catalog is not None else None
@@ -240,12 +239,12 @@ def _sources(atoms) -> str:
 
 
 # ------------------------------------------------------------------ ciri tampilan punggung
-SIG_PARTS = 6          # punggung dibagi 6 bagian memanjang; tiap bagian: histogram warna
+SIG_PARTS = 6          # the spine is split into 6 parts lengthwise; each part: a colour histogram
 _H_BINS, _S_BINS, _V_BINS = 12, 3, 3
 
 
 def spine_crop(frame: np.ndarray, poly) -> np.ndarray:
-    """Punggung kotak dari frame, diluruskan dan dibuat MENDATAR (sisi panjang = lebar gambar)."""
+    """The box spine from the frame, straightened and made HORIZONTAL (long side = image width)."""
     from src.box_geometry import warp_upright
     img = warp_upright(frame, poly, min_side=16, pad=0.0)
     if img.shape[0] > img.shape[1]:
@@ -254,8 +253,8 @@ def spine_crop(frame: np.ndarray, poly) -> np.ndarray:
 
 
 def signature(crop: np.ndarray) -> np.ndarray:
-    """Ciri tampilan punggung: histogram warna (HSV) di tiap bagian memanjang, digabung dan dinormalkan.
-    Tahan terhadap posisi / ukuran di gambar; urutan bagian mengikuti arah punggung (dibandingkan dua arah)."""
+    """Spine look signature: colour histogram (HSV) of each lengthwise part, concatenated and normalised.
+    Robust to position / size in the image; the part order follows the spine direction (compared both ways)."""
     img = cv2.resize(crop, (SIG_PARTS * 16, 24), interpolation=cv2.INTER_AREA)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     parts = []
@@ -272,7 +271,7 @@ def signature(crop: np.ndarray) -> np.ndarray:
 
 
 def similarity(a: np.ndarray | None, b: np.ndarray | None) -> float:
-    """Kemiripan dua ciri (0..1), dibandingkan dua arah (kotak bisa diletakkan terbalik)."""
+    """Similarity of two signatures (0..1), compared both ways (a box can be placed upside down)."""
     if a is None or b is None or a.shape != b.shape:
         return 0.0
     n = len(a) // SIG_PARTS
@@ -284,10 +283,10 @@ def sig_str(sig: np.ndarray) -> str:
     return " ".join(f"{v:.4f}" for v in sig)
 
 
-# ------------------------------------------------------------------ daftar isi rak yang sudah ada
+# ------------------------------------------------------------------ an existing list of the shelf's contents
 def import_list(inv: Inventory, rows: list[dict]) -> int:
-    """Daftar isi rak (produk, diameter, panjang, jumlah [, gtin, lot, kedaluwarsa]) -> entri 'belum_dipetakan'.
-    Saat pindai, kotak yang identitasnya ditetapkan dicocokkan ke entri ini."""
+    """List of the shelf's contents (product, diameter, length, quantity [, gtin, lot, expiry]) -> 'belum_dipetakan'
+    entries. During the scan, boxes whose identity is set are matched to these entries."""
     n = 0
     for r in rows:
         prod = (r.get("produk") or r.get("product") or "").strip().lower()
@@ -309,9 +308,9 @@ def import_list(inv: Inventory, rows: list[dict]) -> int:
 
 def place_scanned(inv: Inventory, key, sources: str, gtin: str, lot: str, expiry: str, order: int,
                   thumb: str, sig: str) -> InvBox:
-    """Kotak hasil pindai yang identitasnya ditetapkan -> entri inventaris. Kalau ada entri daftar
-    'belum_dipetakan' dengan identitas sama (dan LOT sama kalau keduanya punya LOT), entri itu yang dipakai:
-    sekarang sudah dipetakan. Kalau tidak, entri draf baru (kotak yang tidak ada di daftar)."""
+    """A scanned box whose identity is set -> inventory entry. When a 'belum_dipetakan' list entry has the same
+    identity (and the same LOT when both have one), that entry is used: it is now mapped. Otherwise a new draft
+    entry (a box not on the list)."""
     p, d, l = key
     match = [b for b in inv.boxes.values() if b.status == STATUS_DAFTAR and b.key() == (p, d, l)
              and not (b.lot and lot and b.lot != lot)]

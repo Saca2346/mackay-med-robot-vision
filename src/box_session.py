@@ -1,30 +1,31 @@
 """
-Alur penyeleksi SATU permintaan di rak (Tahap 2), di atas tracker + keputusan per kotak (src/box_verifier.py).
+Selection flow for ONE request on the shelf (stage 2), on top of the tracker + per-box decisions (src/box_verifier.py).
 
-  1 CEK RAK     kamera diarahkan ke SELURUH rak dan ditahan diam; OCR belum jalan.
-                0 kotak terus-menerus `empty_s` detik        -> RAK KOSONG (merah), pencarian tidak dilanjutkan
-                kotak terlihat stabil `count_s` detik        -> jumlah kotak di rak = median hitungan -> MENCARI
-  2 MENCARI     setiap kotak dibaca (teks ukuran + kode REF + barcode) dan diputuskan per kotak:
-                ada kotak MATCH stabil yang terlihat         -> DITEMUKAN: hijau tebal "PICK", dikunci ke kotak itu
-                SEMUA kotak yang TERLIHAT SEKARANG pasti bukan target (abu-abu) dan jumlahnya >= jumlah kotak di
-                rak                                          -> TIDAK ADA (merah)
-                (kotak di luar layar tidak ikut dihitung: posisinya hanya perkiraan dan bisa bergeser)
-                semua sudah dibaca, tapi ada yang ragu (kuning) / baru satu bukti (biru) / belum semua kotak
-                terlihat                                     -> PERLU KONFIRMASI: TIDAK menyimpulkan "tidak ada"
-  3 DITEMUKAN   kotak yang dikunci diawasi. Kotak itu hilang dari tempatnya dan slotnya tetap kosong `gone_s`
-                detik -> TERAMBIL: slot kosong terverifikasi, nomor kotak itu dibuang (tidak bisa menempel ke
-                kotak lain). "Kosong" = slot terlihat utuh, kamera diam, kotak lain tetap terdeteksi, TIDAK ada
-                deteksi di slot, DAN gambar slot berbeda dari gambar kotak itu (detektor yang sesaat gagal melihat
-                kotak tidak dianggap terambil) DAN gambar slot diam (tangan yang lewat / menutupi tidak dihitung).
-                masih ada permintaan yang sama (qty / request_again) -> MENCARI lagi TANPA kotak itu
-                tidak ada lagi                               -> SELESAI
-                slot yang baru kosong terisi lagi dalam `recheck_s` detik -> peringatan (kotak belum terambil?)
-                nomor kotak diragukan (tangan meraih / menutupi), nomor lain diam di slotnya, atau tampilannya
-                berubah -> CEK ULANG: tetap dikunci tapi JANGAN diambil; bacaan baru yang menunjuk tepat kotak yang
-                diminta -> AMBIL DIPASTIKAN; bantahan / tidak terpastikan `relock_s` detik (selama kotak di slot)
-                -> BATAL AMBIL. Kotak yang ditarik keluar tetap diawasi sampai TERAMBIL.
-Kotak dengan produk/merek sama tapi ukuran beda tidak pernah MATCH: decide_multi mewajibkan produk DAN diameter
-DAN panjang sama persis dari >= 2 bukti independen, dan satu bukti yang bertentangan = bukan target / ragu.
+  1 SHELF CHECK  the camera is pointed at the WHOLE shelf and held still; the OCR does not run yet.
+                 0 boxes continuously for `empty_s` s             -> SHELF EMPTY (red), the search does not go on
+                 boxes seen stably for `count_s` s                -> boxes on the shelf = median count -> SEARCHING
+  2 SEARCHING    every box is read (size text + REF code + barcode) and decided per box:
+                 a stable MATCH box is visible                     -> FOUND: thick green "PICK", locked to that box
+                 ALL boxes VISIBLE NOW are certainly not the target (grey) and their number is >= the boxes on
+                 the shelf                                         -> NOT FOUND (red)
+                 (boxes off screen do not count: their position is only an estimate and can drift)
+                 everything read, but some are doubtful (yellow) / have only one source (blue) / not every box
+                 was seen                                          -> NEEDS CONFIRMATION: does NOT conclude "not found"
+  3 FOUND        the locked box is watched. When it is gone from its place and its slot stays empty for `gone_s`
+                 s -> TAKEN: the empty slot is verified, that box number is dropped (it cannot stick to another
+                 box). "Empty" = the slot is fully visible, the camera is still, the other boxes are still detected,
+                 NO detection in the slot, AND the slot image differs from the box image (a detector that briefly
+                 misses the box does not count as taken) AND the slot image is still (a passing / covering hand does
+                 not count).
+                 the same request remains (qty / request_again) -> SEARCHING again WITHOUT that box
+                 nothing remains                                   -> DONE
+                 the newly empty slot is filled again within `recheck_s` s -> warning (box not taken after all?)
+                 the box number is in doubt (a hand reaching / covering), another number sits still in its slot, or
+                 its look changed -> RECHECK: still locked but must NOT be picked; a new read pointing exactly at the
+                 requested box -> PICK CONFIRMED; a contradiction / not confirmed for `relock_s` s (while the box is
+                 in the slot) -> PICK CANCELLED. A box pulled out stays watched until TAKEN.
+A box with the same product / brand but another size is never a MATCH: decide_multi requires product AND diameter
+AND length to be exactly equal from >= 2 independent sources, and one contradicting source = not the target / doubtful.
 """
 from __future__ import annotations
 
@@ -43,17 +44,17 @@ CEK_RAK, RAK_KOSONG, MENCARI = "CHECKING SHELF", "SHELF EMPTY", "SEARCHING"
 DITEMUKAN, PERLU_KONFIRMASI, TIDAK_ADA, SELESAI = "FOUND", "NEEDS CONFIRMATION", "NOT FOUND", "DONE"
 PHASE_COLOR = {CEK_RAK: "white", RAK_KOSONG: "red", MENCARI: "white", DITEMUKAN: "green",
                PERLU_KONFIRMASI: "yellow", TIDAK_ADA: "red", SELESAI: "green"}
-DONE = (IGNORED, EXPIRED)             # pasti tidak diambil
-SAME_BOX_NCC = 0.5                    # gambar slot masih semirip ini dengan kotak AMBIL -> kotak masih di sana
-STILL_SLOT_NCC = 0.85                 # dua gambar slot berturut-turut semirip ini = isi slot diam
-PATCH = (32, 96)                      # (lebar, tinggi) gambar slot yang diluruskan untuk dibandingkan
-RECENT_OUT = 25                       # frame: kotak yang baru keluar layar masih bisa ditunjuk arahnya
-STILL_MIN = 6                         # frame berturut-turut diam terhadap rak sebelum boleh jadi AMBIL
-MAX_OVERLAP = 0.25                    # kotak yang menutupi kotak lain > 25 % = di DEPAN rak (dipegang), bukan di rak
-RELOCK_S = 10.0                       # kunci yang dipastikan ulang: batal kalau tidak terpastikan selama kotak di slot
-RECHECK_MAX_S = 20.0                  # ... dan paling lama sekian detik total sejak mulai dipastikan ulang
-HOLD_S = 15.0                         # kotak baru / berpindah di rak belum terbaca selama ini -> terambil tidak pasti
-LOOK_OFF_FRAMES = 5                   # frame diam berturut-turut dengan tampilan slot berbeda -> kotak dipastikan ulang
+DONE = (IGNORED, EXPIRED)             # certainly not picked
+SAME_BOX_NCC = 0.5                    # slot image still this similar to the PICK box -> the box is still there
+STILL_SLOT_NCC = 0.85                 # two consecutive slot images this similar = the slot content is still
+PATCH = (32, 96)                      # (width, height) of the straightened slot image used for comparison
+RECENT_OUT = 25                       # frames: a box that just left the screen can still be pointed to
+STILL_MIN = 6                         # consecutive frames still relative to the shelf before it may become PICK
+MAX_OVERLAP = 0.25                    # a box covering another box > 25 % = IN FRONT of the shelf (held), not on it
+RELOCK_S = 10.0                       # a lock being rechecked: cancelled when not confirmed while the box is in its slot
+RECHECK_MAX_S = 20.0                  # ... and at most this many seconds in total since the recheck started
+HOLD_S = 15.0                         # a new / moved box on the shelf not read for this long -> taken is uncertain
+LOOK_OFF_FRAMES = 5                   # consecutive still frames with a different slot look -> the box is rechecked
 
 
 @dataclass
@@ -75,7 +76,7 @@ def warp(poly, motion):
 
 
 def slot_patch(frame, poly):
-    """Gambar slot diluruskan ke ukuran tetap, abu-abu, dinormalkan (rata-rata 0, simpangan 1). None kalau datar."""
+    """Slot image straightened to a fixed size, grey, normalised (mean 0, deviation 1). None when flat."""
     w, h = PATCH
     src = to_poly(poly).astype(np.float32)
     dst = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
@@ -86,7 +87,7 @@ def slot_patch(frame, poly):
 
 
 def cover(slot, poly) -> float:
-    """Bagian luas SLOT yang tertutup poligon lain, 0..1 (kotak sebelah yang condong sedikit ke celah < 0,6)."""
+    """Share of the SLOT area covered by other polygons, 0..1 (a neighbour leaning slightly into the gap < 0.6)."""
     a = cv2.convexHull(to_poly(slot)).reshape(-1, 2)
     b = cv2.convexHull(to_poly(poly)).reshape(-1, 2)
     area = float(abs(cv2.contourArea(a)))
@@ -95,15 +96,15 @@ def cover(slot, poly) -> float:
 
 
 def shelf_shift(tracker, ids, skip=None):
-    """Koreksi posisi dari kotak-kotak lain yang terlihat (median selisih deteksi - perkiraan), jadi slot ikut
-    rak dan TIDAK ikut kotak yang sedang ditarik keluar."""
+    """Position correction from the other visible boxes (median of detection - estimate), so the slot follows the
+    shelf and NOT the box being pulled out."""
     res = [r for t, r in getattr(tracker, "residual", {}).items() if t in ids and t != skip]
     return np.median(np.asarray(res), axis=0) if len(res) >= 3 else np.zeros(2, np.float32)
 
 
 def moving_on_shelf(tracker, tid, poly, shelf) -> bool:
-    """Kotak ini bergerak TERHADAP RAK (ditarik / dipegang), bukan karena kamera? Nomor baru (belum ada selisih
-    posisi) dianggap bergerak sampai terbukti diam."""
+    """Is this box moving RELATIVE TO THE SHELF (pulled / held), not because of the camera? A new number (no position
+    difference yet) counts as moving until it is shown to be still."""
     r = getattr(tracker, "residual", {}).get(tid)
     if r is None:
         return True
@@ -113,9 +114,9 @@ def moving_on_shelf(tracker, tid, poly, shelf) -> bool:
 
 
 def on_shelf(tracker, ids, polys, tid) -> tuple[bool, str]:
-    """Kotak ini berdiri DI RAK (boleh jadi AMBIL)? Kotak yang dipegang tangan bergerak terhadap rak dan / atau
-    menutupi kotak lain di belakangnya (terukur di video uji: kotak yang sudah diambil lalu dipegang di depan rak
-    sempat dipilih lagi)."""
+    """Does this box stand ON THE SHELF (may become PICK)? A box held in a hand moves relative to the shelf and / or
+    covers other boxes behind it (measured in a test video: a box already taken and then held in front of the shelf
+    was briefly chosen again)."""
     t = tracker.tracks.get(tid, {})
     if t.get("still", 0) < STILL_MIN:
         return False, "moving / held in hand"
@@ -139,10 +140,10 @@ def _direction(poly, frame_size) -> str:
 
 
 def pick_status(st) -> tuple[str, str]:
-    """Kotak AMBIL yang sudah dikunci: "solid" (bacaan berisi terakhir MATCH -> boleh diambil), "tahan" (satu bacaan
-    berisi terakhir lebih lemah tapi TIDAK bertentangan, mis. label tertutup tangan -> tunggu, jangan diambil dulu),
-    atau "batal". Bertentangan (bukan target / kedaluwarsa / bukti bertentangan), nomor kotak diragukan, 2 bacaan
-    berisi terakhir tidak ada yang MATCH, atau 3x berturut-turut tidak terbaca -> batal."""
+    """The locked PICK box: "solid" (the last non-empty read is a MATCH -> may be picked), "tahan" (hold: the last
+    non-empty read is weaker but does NOT contradict, e.g. the label covered by a hand -> wait, do not pick yet),
+    or "batal" (cancel). Contradiction (not the target / expired / conflicting evidence), the box number in doubt,
+    no MATCH in the last 2 non-empty reads, or 3 unread in a row -> cancel."""
     if st is None:
         return "batal", "box number lost"
     if st.stale:
@@ -161,7 +162,7 @@ def pick_status(st) -> tuple[str, str]:
             return "batal", f"verification changed: {d}"
     if trailing >= 3:
         return "batal", "unreadable several times in a row"
-    combined = st.combined_match(2)                 # bukti gabungan beberapa bacaan (TrackState.combined_match)
+    combined = st.combined_match(2)                 # combined evidence of several reads (TrackState.combined_match)
     if not (combined or any(d == MATCH for d, _ in info[-2:])):
         return "batal", "readings no longer match"
     if trailing:
@@ -171,12 +172,12 @@ def pick_status(st) -> tuple[str, str]:
 
 
 def _pick_status_evidence(st) -> tuple[str, str]:
-    """Kunci AMBIL yang STABIL (bukti per sumber tiap bacaan tersedia, lihat TrackState.support). Kotak yang sudah
-    terverifikasi dengan >= 2 bukti tetap dikunci selama tidak ada yang membantah: bacaan yang hanya sebagian
-    ("angiolite" saja, REF saja) atau kosong BUKAN bantahan dan tidak lagi membatalkan kunci (dulu: hijau-kuning
-    berkedip). Satu bacaan bertentangan (mis. "2.5 29" terbaca "125129") -> tahan (kuning, JANGAN diambil) dan dibaca
-    ulang; kembali solid kalau sesudahnya >= 2 bacaan cocok dengan skor gabungan >= 2. Dua bacaan bertentangan di
-    jendela bacaan terakhir, kedaluwarsa, nomor diragukan, atau 3x tidak terbaca -> batal."""
+    """A STABLE PICK lock (per-source evidence of every read available, see TrackState.support). A box already
+    verified with >= 2 sources stays locked as long as nothing contradicts it: a partial read ("angiolite" only, REF
+    only) or an empty one is NOT a contradiction and no longer cancels the lock (before: green-yellow blinking).
+    One contradicting read (e.g. "2.5 29" read as "125129") -> hold (yellow, do NOT pick) and read again; back to
+    solid when afterwards >= 2 reads agree with a combined score >= 2. Two contradicting reads in the window of the
+    latest reads, expired, number in doubt, or 3 unread -> cancel."""
     rows = [(d, k, s) for (d, k), s in zip(st.history, st.support) if k != EMPTY]
     trailing = 0
     for _, k in reversed(st.history):
@@ -194,7 +195,7 @@ def _pick_status_evidence(st) -> tuple[str, str]:
     if len(bad) == 1:
         agree = [a for d, _, (a, c) in last[bad[0] + 1:] if a and not c]
         if len(agree) >= 2 and combined_score(frozenset().union(*agree))[0] >= 2:
-            return "solid", ""                            # bantahan tunggal kalah oleh bacaan sesudahnya
+            return "solid", ""                            # a single contradiction is outweighed by the reads after it
         return "tahan", "one contradicting reading - reading again"
     if trailing >= 2:
         return "tahan", "last reading empty - label covered / slot empty?"
@@ -204,14 +205,15 @@ def _pick_status_evidence(st) -> tuple[str, str]:
 
 
 def relock_status(rows) -> tuple[str, str]:
-    """Kunci AMBIL yang sedang DIPASTIKAN ULANG: nomor kotak sempat diragukan (tangan meraih / menutupi kotak,
-    kotak tersenggol), slotnya kini ditempati nomor lain, atau tampilan kotak di slot berubah. Hanya bacaan BARU
-    yang dipakai: `rows` = [(keputusan, (atom, bantahan) atau None)], bacaan kosong sudah dibuang.
-    Kotak di slot itu sudah terverifikasi >= 2 bukti; yang diragukan hanya "masih kotak yang sama?". Maka cukup
-    bacaan baru yang menunjuk TEPAT produk + ukuran yang diminta (teks lengkap, REF, barcode atau GTIN; potongan
-    beberapa bacaan boleh digabung) tanpa bantahan -> solid. Kotak saudara (mis. angiolite 4 x 19 di sebelahnya)
-    selalu membantah lewat ukurannya, dan bacaan "angiolite" saja tidak pernah cukup. Satu bantahan -> bacaan
-    sesudahnya harus berskor >= 2; dua bantahan / kedaluwarsa -> batal; selain itu -> cek (tunggu, JANGAN diambil)."""
+    """A PICK lock being RECHECKED: the box number was in doubt (a hand reaching / covering the box, the box bumped),
+    its slot is now held by another number, or the look of the box in the slot changed. Only NEW reads are used:
+    `rows` = [(decision, (atoms, contradiction) or None)], empty reads already dropped.
+    The box in that slot was already verified with >= 2 sources; the only doubt is "still the same box?". So it is
+    enough that new reads point EXACTLY at the requested product + size (complete text, REF, barcode or GTIN;
+    fragments of several reads may be combined) without contradiction -> solid. A sibling box (e.g. angiolite 4 x 19
+    next to it) always contradicts through its size, and a read of "angiolite" alone is never enough. One
+    contradiction -> the following reads must score >= 2; two contradictions / expired -> cancel; otherwise -> check
+    (wait, do NOT pick)."""
     if any(d == EXPIRED for d, _ in rows):
         return "batal", "expired"
     bad = [i for i, (d, s) in enumerate(rows) if d == IGNORED or (s[1] if s is not None else d == CONFIRM)]
@@ -241,35 +243,35 @@ class SelectionSession:
         self.hold_s = float(c.get("hold_s", HOLD_S))
         self.expected = int(expected or c.get("expected_count", 0) or 0)
         self.phase = CEK_RAK
-        self.samples: deque = deque()          # (waktu, jumlah kotak terlihat) pada frame diam
+        self.samples: deque = deque()          # (time, number of boxes visible) on still frames
         self.zero_since = None
         self._ready = 0
-        self.shelf_n = 0                       # jumlah kotak di rak sebelum ada yang diambil
-        self.pick = None                       # nomor kotak AMBIL (dikunci)
-        self.slot = None                       # poligon tempat kotak AMBIL, ikut digeser gerakan kamera
-        self.box_patch = None                  # gambar kotak AMBIL saat terakhir terlihat (kamera diam)
-        self.prev_patch = None                 # gambar slot pada frame sebelumnya (isi slot diam?)
+        self.shelf_n = 0                       # number of boxes on the shelf before any was taken
+        self.pick = None                       # number of the PICK box (locked)
+        self.slot = None                       # polygon of the PICK box's place, shifted with the camera motion
+        self.box_patch = None                  # image of the PICK box when last seen (camera still)
+        self.prev_patch = None                 # slot image of the previous frame (is the slot content still?)
         self.gone_since = self.occupied_since = None
-        self.pulling = False                   # kotak AMBIL sudah terlihat ditarik dari slotnya
-        self.solid = False                     # kotak AMBIL terverifikasi penuh saat ini (boleh diambil robot)
-        self.pick_epoch = 0                    # epoch TrackState kotak AMBIL saat dikunci (berubah = nomor diragukan)
-        self.recheck_since = None              # kunci sedang dipastikan ulang sejak (hanya waktu kotak di slotnya)
-        self.recheck_t0 = None                 # ... mulai kapan, TIDAK pernah digeser (batas total recheck_max_s)
-        self.hold_since = None                 # kotak tak di slot, menunggu kotak baru di rak terbaca (bukan dipindah?)
-        self.recheck_from = None               # None: semua bacaan kotak itu baru; angka: hanya bacaan ke->= angka ini
-        self.look_off = 0                      # frame diam berturut-turut dengan tampilan slot berbeda dari kotaknya
-        self.adopted = None                    # (nomor, TrackState, ada gerakan?) kotak AMBIL asli saat slotnya diambil
-                                               # alih nomor lain
-        self.neigh: dict = {}                  # pusat kotak-kotak lain saat AMBIL dikunci (ikut gerak kamera)
+        self.pulling = False                   # the PICK box has been seen pulled out of its slot
+        self.solid = False                     # the PICK box is fully verified now (the robot may pick it)
+        self.pick_epoch = 0                    # TrackState epoch of the PICK box when locked (changed = number in doubt)
+        self.recheck_since = None              # the lock is being rechecked since (only the time the box is in its slot)
+        self.recheck_t0 = None                 # ... started when, NEVER moved (total limit recheck_max_s)
+        self.hold_since = None                 # box not in its slot, waiting for a new box on the shelf to be read (moved?)
+        self.recheck_from = None               # None: all reads of that box are new; a number: only reads from this one on
+        self.look_off = 0                      # consecutive still frames where the slot looks different from its box
+        self.adopted = None                    # (number, TrackState, motion?) the original PICK box when its slot was taken over
+                                               #   by another number
+        self.neigh: dict = {}                  # centres of the other boxes when PICK was locked (follow the camera)
         self._shelf = np.zeros(2, np.float32)
         self.taken: list[Taken] = []
-        self.watch = None                      # (slot, waktu diambil, nomor, gambar kotak) slot yang masih diawasi
+        self.watch = None                      # (slot, time taken, number, box image) a slot still being watched
         self._warned = None
-        self.events: list[tuple] = []          # (waktu, peristiwa, nomor, alasan, TrackState|None)
+        self.events: list[tuple] = []          # (time, event, number, reason, TrackState|None)
         self.message, self.detail, self.warning = "CHECKING SHELF", "", ""
         self.stats: dict = {}
 
-    # ------------------------------------------------------------------ luar
+    # ------------------------------------------------------------------ outside
     @property
     def ocr_allowed(self) -> bool:
         return self.phase not in (CEK_RAK, RAK_KOSONG)
@@ -287,14 +289,14 @@ class SelectionSession:
         return PHASE_COLOR[self.phase]
 
     def request_again(self, n: int = 1, now: float = 0.0) -> None:
-        """Permintaan yang sama sekali lagi. Kotak yang sedang AMBIL harus terverifikasi terambil dulu."""
+        """The same request once more. The current PICK box must be verified as taken first."""
         self.remaining += n
         self._event(now, "REQUEST AGAIN", None, f"{self.remaining} left")
         if self.phase in (SELESAI, TIDAK_ADA, PERLU_KONFIRMASI):
             self.phase = MENCARI
 
     def lost(self, now: float) -> None:
-        """Posisi kamera hilang terlalu lama (semua nomor kotak dilupakan): slot AMBIL tidak bisa diikuti lagi."""
+        """The camera position was lost too long (every box number forgotten): the PICK slot cannot be followed any more."""
         if self.phase == DITEMUKAN:
             self._event(now, "PICK CANCELLED", self.pick, "camera position lost - checking again")
             self._unlock()
@@ -307,7 +309,7 @@ class SelectionSession:
     # ------------------------------------------------------------------ per frame
     def update(self, now: float, ids: list[int], polys: list, tracker, frame_size, motion=None,
                still: bool = True, frame=None) -> None:
-        """ids/polys = kotak yang terdeteksi di frame ini (sudah lewat tracker.update dengan `motion` yang sama)."""
+        """ids/polys = boxes detected in this frame (already through tracker.update with the same `motion`)."""
         self.warning = ""
         fix = self._shelf = shelf_shift(tracker, ids, skip=self.pick)
         if self.slot is not None:
@@ -334,9 +336,9 @@ class SelectionSession:
             self.message = f"DONE: {len(self.taken)} x {self.req} taken, empty slot verified"
             self.detail = "type the next request in the terminal and press Enter (or press r for the same item again)"
 
-    # ------------------------------------------------------------------ 1 cek rak + hitung
+    # ------------------------------------------------------------------ 1 shelf check + count
     def _count(self, now, n, still, n_rest=None):
-        """n = kotak terdeteksi; n_rest = di antaranya yang diam terhadap rak (untuk menaikkan jumlah kotak)."""
+        """n = boxes detected; n_rest = those among them still relative to the shelf (to raise the box count)."""
         if n > 0:
             self.zero_since = None
         elif still and self.zero_since is None:
@@ -350,9 +352,9 @@ class SelectionSession:
         self._ready = int(statistics.median(k for _, k, _ in win)) if ready else 0
         self.stats["visible"] = n
         if self._ready and self.phase not in (CEK_RAK, RAK_KOSONG):
-            # rak terlihat lebih lengkap dari saat dihitung -> jumlah kotak di rak dinaikkan (lebih ketat). Hanya kotak
-            # yang DIAM di rak: kotak yang sedang dipegang / ditarik tidak menambah jumlah (uji 30-09: 20 kotak di
-            # rak tercatat 22 -> akhirnya "baru 19 dari 22 terlihat")
+            # the shelf looks more complete than when it was counted -> the box count is raised (stricter). Only boxes
+            # STILL on the shelf: a box being held / pulled does not add to the count (test 30 Sep: 20 boxes on the
+            # shelf recorded as 22 -> in the end "only 19 of 22 seen")
             rest = int(statistics.median(r for _, _, r in win))
             first = self.shelf_n == 0
             self.shelf_n = max(self.shelf_n, rest + len(self.taken))
@@ -411,15 +413,15 @@ class SelectionSession:
             self._follow_pick(now, ids, polys, tracker, frame_size, still, frame)
             return
 
-        # Keputusan hanya dari kotak yang TERLIHAT sekarang. Posisi kotak di luar layar hanya perkiraan (bisa bergeser
-        # saat sudut kamera berubah banyak), jadi tidak pernah dipakai untuk menyimpulkan "tidak ada".
+        # Decisions only from the boxes VISIBLE now. Positions of boxes off screen are only estimates (they can drift
+        # when the camera angle changes a lot), so they are never used to conclude "not found".
         kinds = {k: [] for k in ("done", "reading", "confirm", "candidate")}
         for tid in ids:
             st = states[tid]
             s = st.stable(need)
             kinds["done" if s in DONE else "reading" if s == READING or st.pending else
                   "candidate" if s == CANDIDATE else "confirm"].append(tid)
-        # kotak cocok yang BARU SAJA keluar layar (posisinya masih bisa dipercaya): petunjuk arah saja
+        # a matching box that JUST left the screen (its position can still be trusted): a direction hint only
         match_out = [tid for tid, t in tracks.items() if tid not in ids and t.get("was_out")
                      and t.get("out", 0) <= RECENT_OUT and states[tid].history
                      and states[tid].history[-1][0] == MATCH]
@@ -479,23 +481,23 @@ class SelectionSession:
                             + f" | {max(self.shelf_n - n_taken, 0)} boxes on the shelf")
             self.detail = ("point the camera at the shelf" if not n_vis else "bring the box to the centre of the screen and hold still")
 
-    # ------------------------------------------------------------------ 3 kotak AMBIL
+    # ------------------------------------------------------------------ 3 the PICK box
     def _follow_pick(self, now, ids, polys, tracker, frame_size, still, frame):
         tid = self.pick
         st = tracker.tracks[tid]["state"] if tid in tracker.tracks else None
         req = str(self.req)
         if st is not None and st.epoch != self.pick_epoch:
-            # nomor kotak diragukan (tangan meraih / menutupi kotak, kotak tersenggol): bacaan lamanya sudah dibuang.
-            # Kunci TIDAK langsung dibatalkan (dulu: BATAL AMBIL tepat saat perawat mengambil kotak itu, lalu
-            # TERAMBIL tidak pernah tercatat); kotak di slot ini dipastikan ulang dulu, JANGAN diambil robot.
+            # the box number is in doubt (a hand reaching / covering the box, the box bumped): its old reads are gone.
+            # The lock is NOT cancelled at once (before: PICK CANCELLED exactly when the nurse took that box, and
+            # TAKEN was never recorded); the box in this slot is rechecked first, the robot must NOT pick it.
             self.pick_epoch = st.epoch
             self._recheck(now, tid, st, "box number in doubt - reconfirming")
         if self.recheck_t0 is not None and now - self.recheck_t0 >= self.recheck_max_s \
                 and self.gone_since is None and self.hold_since is None:
-            # (slot sudah terlihat kosong dan sedang dipastikan terambil: batasnya gone_s / hold_s sendiri; replay
-            # uji_01 - kotak diambil 6 s setelah cek ulang mulai, batas 20 s memotong tahap itu -> BATAL, bukan TERAMBIL)
-            # batas total, termasuk saat kotak tidak di slotnya (uji 30-09 14:04: dua deteksi bergantian di slot
-            # kosong, nomor diambil alih bolak-balik dan batas waktu di-reset terus -> macet 60 s sampai uji selesai)
+            # (the slot already looks empty and taken is being confirmed: its own limits gone_s / hold_s; replay
+            # uji_01 - the box was taken 6 s after the recheck started, a 20 s limit cut that stage -> CANCELLED, not TAKEN)
+            # total limit, including while the box is not in its slot (test 30 Sep 14:04: two detections alternating in
+            # an empty slot, the number taken over back and forth and the time limit reset again and again -> stuck 60 s)
             # Final check (live test 09-10 17:31: the box WAS taken, the neighbour leaned into its slot, and the pick
             # was cancelled instead of TAKEN): moved or taken? Target still visible anywhere -> moved / unsure ->
             # cancel and search again. Target nowhere, and the slot no longer looks like the picked box -> TAKEN.
@@ -504,7 +506,7 @@ class SelectionSession:
             return
         at = poly_iou(polys[ids.index(tid)], self.slot) if tid in ids else 0.0
         pulled = at >= 0.2 and moving_on_shelf(tracker, tid, polys[ids.index(tid)], self._shelf)
-        if at >= 0.5 and not pulled:                     # kotak AMBIL masih diam di slotnya
+        if at >= 0.5 and not pulled:                     # the PICK box is still sitting in its slot
             if self.adopted is None:
                 self.hold_since = None
             if self.recheck_since is not None:
@@ -515,7 +517,7 @@ class SelectionSession:
                     self._event(now, "PICK CONFIRMED", tid,
                                 "reconfirmed: " + (st.combined_sources() or st.last_reason), st)
                     self.recheck_since = self.recheck_from = self.recheck_t0 = self.hold_since = None
-                    self.box_patch = None                # gambar kotak diambil lagi dari kotak yang baru dipastikan
+                    self.box_patch = None                # the box image is taken again from the box just confirmed
                 elif status == "cek":
                     if waited >= self.relock_s:
                         status, why = "batal", f"not reconfirmed within {self.relock_s:g} s ({why})"
@@ -525,9 +527,9 @@ class SelectionSession:
                 status, why = pick_status(st)
             if status == "batal" and self.adopted is not None and self.adopted[2] and self.adopted[0] not in ids \
                     and sum(1 for d, _ in self._fresh_rows(st) if d == IGNORED) >= 2:
-                # uji 30-09: kotak AMBIL diambil, kotak sebelahnya (Xperience Pro) miring mengisi celahnya dan
-                # "dipastikan ulang" -> 2x terbaca bukan target. Kotak yang lain PASTI ada di slot itu dan kotak AMBIL
-                # tidak terlihat di mana pun -> sudah terambil (dulu: BATAL AMBIL, TERAMBIL tidak tercatat).
+                # test 30 Sep: the PICK box was taken, its neighbour (Xperience Pro) leaned into the gap and was
+                # "rechecked" -> read 2x as not the target. ANOTHER box is CERTAINLY in that slot and the PICK box is
+                # seen nowhere -> already taken (before: PICK CANCELLED, TAKEN not recorded).
                 old, old_st, _ = self.adopted
                 if self._settle_taken(now, ids, polys, tracker, old, old_st, {tid}, frame_size, watch=False,
                                       reason=f"box no longer visible; its slot is now filled by another box #{tid} "
@@ -539,9 +541,9 @@ class SelectionSession:
                 return
             differs = False
             if status == "solid" and still and frame is not None and self.box_patch is not None:
-                # tampilan kotak di slot berubah tanpa nomornya diragukan (ditukar? tertutup tangan?). Hanya saat
-                # kamera diam dan BERTURUT-TURUT: potongan slot yang sempit tidak pernah pas persis antar frame saat
-                # kamera bergerak (replay kamera dipegang: tiap 1-2 detik "berbeda" = hijau-kuning berkedip lagi)
+                # the look of the box in the slot changed without its number being in doubt (swapped? covered by a
+                # hand?). Only while the camera is still and IN A ROW: the narrow slot patch never fits exactly between
+                # frames while the camera moves (hand-held replay: "different" every 1-2 s = green-yellow blinking again)
                 differs = ncc(slot_patch(frame, self.slot), self.box_patch) < SAME_BOX_NCC
                 self.look_off = self.look_off + 1 if differs else 0
                 if self.look_off >= LOOK_OFF_FRAMES:
@@ -549,11 +551,11 @@ class SelectionSession:
                     self._recheck(now, tid, st, why, from_reads=st.reads)
                     self.look_off = 0
             self.solid = status == "solid"
-            if at >= 0.8:                                # hanya getaran kecil: rapikan posisi slot
+            if at >= 0.8:                                # small jitter only: tidy the slot position
                 self.slot = to_poly(polys[ids.index(tid)]).copy()
             if frame is not None and self.solid and not differs and (still or self.box_patch is None):
-                # hanya dari kotak yang sedang terverifikasi penuh (bukan saat tangan menutupi / sedang dicek ulang):
-                # dipakai untuk "kotak masih di slot?" dan "slot kosong?" saat memastikan terambil
+                # only from a box fully verified now (not while a hand covers it / it is being rechecked):
+                # used for "box still in the slot?" and "slot empty?" when confirming taken
                 self.box_patch = slot_patch(frame, self.slot)
             self.prev_patch = None
             self.gone_since = self.occupied_since = None
@@ -570,33 +572,33 @@ class SelectionSession:
                            + (f" | {self.remaining} still requested" if self.remaining > 1 else ""))
             return
         if self.recheck_since is not None:
-            self.recheck_since = now                     # batas waktu pastikan-ulang hanya berjalan saat kotak di slot
-        if at >= 0.2:                                    # kotak AMBIL sedang ditarik keluar dari slotnya
+            self.recheck_since = now                     # the recheck time limit only runs while the box is in its slot
+        if at >= 0.2:                                    # the PICK box is being pulled out of its slot
             self.pulling = True
             self.gone_since = self.occupied_since = None
             self.message = f"FOUND: #{tid} is being taken"
             self.detail = "after the box is out, hold the camera still on its slot"
             return
-        # kotak AMBIL tidak lagi di slotnya: sudah diambil, tertutup tangan, detektor sesaat gagal, nomor berganti?
+        # the PICK box is no longer in its slot: taken, covered by a hand, the detector briefly missed it, number changed?
         visible = frame_size is not None and inside_fraction(self.slot, frame_size) >= 0.9
         others = [p for i, p in enumerate(polys) if ids[i] != tid]
         inside = [(ids[i], p) for i, p in enumerate(polys) if ids[i] != tid and cover(self.slot, p) >= 0.6]
         if inside and all(moving_on_shelf(tracker, t, p, self._shelf) for t, p in inside) and self.pulling:
-            self.gone_since = self.occupied_since = None       # kotak yang sedang ditarik (nomornya berganti)
+            self.gone_since = self.occupied_since = None       # the box being pulled (its number changes)
             self.message = f"FOUND: #{tid} is being taken"
             self.detail = "after the box is out, hold the camera still on its slot"
             return
         if self.adopted is None and len(inside) == 1 and tid not in ids \
                 and not moving_on_shelf(tracker, *inside[0], self._shelf):
-            # satu kotak DIAM di slot dengan nomor lain, nomor lama tidak terlihat di mana pun: biasanya kotak yang
-            # sama (nomornya hilang saat tertutup tangan). Kunci pindah ke nomor itu dan dipastikan ulang dari
-            # bacaannya sendiri (kotak lain di slot itu -> bantahan -> batal). SEKALI per kunci: slot yang nomornya
-            # terus berganti (uji 30-09 14:04, #262 <-> #356 puluhan kali) jatuh ke "ada kotak lain" / batas 20 s.
+            # one box STILL in the slot with another number, the old number seen nowhere: usually the same box
+            # (its number was lost while covered by a hand). The lock moves to that number and is rechecked from
+            # its own reads (another box in that slot -> contradiction -> cancel). ONCE per lock: a slot whose number
+            # keeps changing (test 30 Sep 14:04, #262 <-> #356 dozens of times) falls to "another box" / the 20 s limit.
             new = inside[0][0]
             nst = tracker.tracks[new]["state"]
             self._event(now, "RECHECK", new, f"box in slot #{tid} is now #{new} - reconfirming", nst)
-            # kotak AMBIL asli, dan apakah ada GERAKAN: kotak AMBIL sempat ditarik, atau kotak sebelah yang sudah
-            # dikenal bergeser >= 0,5 x lebar ke slot ini (tanpa gerakan, bacaan yang membantah = BATAL biasa)
+            # the original PICK box, and whether there was MOTION: the PICK box was pulled, or a known neighbour
+            # shifted >= 0.5 x width into this slot (without motion, a contradicting read = an ordinary CANCEL)
             q = to_poly(self.slot)
             w = min(float(np.linalg.norm(q[(k + 1) % 4] - q[k])) for k in range(4))
             q0 = self.neigh.get(new)
@@ -644,33 +646,33 @@ class SelectionSession:
             self.detail = "hold the camera still to confirm it was taken"
 
     def _moved_here(self, ids, polys, tracker, skip, frame_size=None) -> list:
-        """Kotak DIAM di rak yang muncul di tempat yang KOSONG saat AMBIL dikunci (>= 0,5 x lebar dari setiap kotak
-        yang terlihat waktu itu), utuh di layar, dan belum pasti bukan target -> [(nomor, keadaan)]. Bisa jadi kotak
-        AMBIL itu sendiri yang dipindah, bukan diambil (replay uji 30-09 14:09).
-        Dinilai dari POSISI, bukan nomor: uji_01 (30-09 malam) kotak benar-benar diambil, tapi kotak kertas di luar
-        rak dan kotak di tepi layar yang nomornya terus berganti dan tidak pernah terbaca dianggap "kotak baru" ->
-        TERAMBIL tertahan 15 s lalu BATAL."""
+        """Boxes STILL on the shelf that appeared in a place that was EMPTY when PICK was locked (>= 0.5 x width from
+        every box visible then), whole on the screen, and not yet certainly not the target -> [(number, state)]. It may
+        be the PICK box itself, moved instead of taken (replay test 30 Sep 14:09).
+        Judged by POSITION, not by number: uji_01 (30 Sep evening) the box really was taken, but a paper box outside the
+        shelf and a box at the screen edge whose numbers kept changing and were never read counted as "new boxes" ->
+        TAKEN held for 15 s, then CANCELLED."""
         known = list(self.neigh.values())
         out = []
         for t, p in zip(ids, polys):
             if t in skip or t not in tracker.tracks:
                 continue
             if frame_size is not None and inside_fraction(p, frame_size) < 0.9:
-                continue                                  # terpotong di tepi layar: bukan kotak yang diletakkan di rak
+                continue                                  # cut off at the screen edge: not a box placed on the shelf
             s = tracker.tracks[t]["state"].stable(self.need)
             if s in DONE or moving_on_shelf(tracker, t, p, self._shelf):
                 continue
-            # di kolom dan rentang kotak yang sudah ada saat dikunci: kotak itu sendiri (nomornya saja berganti) atau
-            # potongannya saat terbelah lengan (pusat potongan jauh dari pusat kotak, tapi tetap di dalam kotaknya)
+            # in the column and span of a box already there when locked: that box itself (only its number changed) or
+            # a piece of it split by the arm (the piece's centre far from the box centre, but still inside its box)
             if any(lat <= 0.5 and along <= 0.5 for lat, along in (_shift(k, p) for k in known)):
                 continue
             out.append((t, s))
         return out
 
     def _settle_taken(self, now, ids, polys, tracker, tid, st, skip, frame_size=None, **kw) -> bool:
-        """Kotak AMBIL tidak lagi di slotnya. TERAMBIL hanya kalau tidak ada kotak baru / berpindah di rak yang mungkin
-        kotak itu sendiri; kotak seperti itu terbaca target -> dipindah (BATAL, dicari ulang di tempat barunya);
-        belum terbaca `hold_s` detik -> BATAL juga (terambil atau dipindah tidak bisa dipastikan). -> True = selesai."""
+        """The PICK box is no longer in its slot. TAKEN only when there is no new / moved box on the shelf that might be
+        that box itself; such a box read as the target -> moved (CANCELLED, searched again in its new place);
+        not read for `hold_s` s -> CANCELLED too (taken or moved cannot be confirmed). -> True = done."""
         moved = self._moved_here(ids, polys, tracker, skip, frame_size)
         if any(s == MATCH for _, s in moved):
             self._event(now, "PICK CANCELLED", tid, "box moved elsewhere on the shelf - searching again", st)
@@ -700,9 +702,9 @@ class SelectionSession:
     def _taken(self, now, tid, st, tracker, reason="empty slot verified", watch=True):
         self.taken.append(Taken(tid, now, self.slot.copy(), st.gtin if st else "", st.lot if st else "",
                                 st.expiry if st else None))
-        tracker.tracks.pop(tid, None)          # nomor ini tidak boleh menempel ke kotak lain
+        tracker.tracks.pop(tid, None)          # this number must not stick to another box
         self.remaining -= 1
-        # slot yang sudah diisi kotak sebelah (watch=False) tidak diawasi "terisi lagi"
+        # a slot already filled by a neighbour (watch=False) is not watched for "filled again"
         self.watch = (self.slot.copy(), now, tid, self.box_patch) if watch else None
         self._event(now, "TAKEN", tid, reason, st)
         self.adopted, self.neigh = None, {}
@@ -762,8 +764,8 @@ class SelectionSession:
         self.phase = MENCARI
 
     def _recheck(self, now, tid, st, why, from_reads=None):
-        """Mulai (atau lanjutkan) memastikan ulang kotak AMBIL: robot tidak boleh mengambil sampai bacaan baru
-        menunjuk tepat kotak yang diminta (relock_status)."""
+        """Start (or continue) rechecking the PICK box: the robot must not pick it until a new read points
+        exactly at the requested box (relock_status)."""
         if self.recheck_since is None:
             self.recheck_since = now
             self._event(now, "RECHECK", tid, why, st)
@@ -773,7 +775,7 @@ class SelectionSession:
         self.solid = False
 
     def _fresh_rows(self, st):
-        """Bacaan berisi yang BARU sejak kunci mulai dipastikan ulang: [(keputusan, (atom, bantahan) atau None)]."""
+        """Non-empty reads that are NEW since the lock recheck started: [(decision, (atoms, contradiction) or None)]."""
         h = list(st.history)
         sup = list(st.support) if len(st.support) == len(h) else [None] * len(h)
         rows = list(zip(h, sup))

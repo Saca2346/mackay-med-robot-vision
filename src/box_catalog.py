@@ -1,9 +1,8 @@
 """
-Katalog GTIN -> produk, diameter, panjang (data/gtin_catalog.csv).
+GTIN catalogue -> product, diameter, length (data/gtin_catalog.csv).
 
-Hanya entri dengan verified = 1 yang dipakai untuk memutuskan MATCH. Entri baru (dari
-scripts/enroll_gtin.py atau draf dari foto) mulai sebagai verified = 0 sampai seseorang mencocokkan
-GTIN dengan tulisan di kemasan dan menandainya benar.
+Only entries with verified = 1 are used to decide a MATCH. New entries (enrolled or drafted from photos)
+start as verified = 0 until a person has compared the GTIN with the print on the package and marked it right.
 """
 from __future__ import annotations
 

@@ -4,12 +4,11 @@ import os
 import cv2
 import numpy as np
 
-M = os.path.expanduser("~/Downloads/prelabel_size_label_full/export/cv/all/images/train")
-
-
-def photos(session):
-    """'test' = 28-Sep session (held out), 'dev' = 23-Sep + 1-Oct (training photos, for tuning only)."""
-    fs = sorted(os.path.join(M, f) for f in os.listdir(M))
+def photos(session, folder):
+    """'test' = 28-Sep session (held out), 'dev' = 23-Sep + 1-Oct (training photos, for tuning only).
+    folder = the labelled photos (images/ next to labels/, YOLO format); they are hospital data and not in Git.
+    Only for outline evaluation; the reader never calls it."""
+    fs = sorted(os.path.join(folder, f) for f in os.listdir(folder))
     test = [f for f in fs if os.path.basename(f).startswith("IMG_20260928")]
     return test if session == "test" else [f for f in fs if f not in test]
 

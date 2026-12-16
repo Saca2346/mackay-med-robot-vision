@@ -1,88 +1,88 @@
-# VERSI LAPTOP + INTEL REALSENSE D455 (08-10). Model 960 (uji 08-10: lebih banyak bacaan dan AMBIL dari 800x1280;
-# model 800x1280 tetap ada di models/ untuk pembanding). Pakai: --config config/box_pipeline_config_realsense.yaml
+# LAPTOP + INTEL REALSENSE D455 VERSION (8 Oct). Model 960 (test 8 Oct: more reads and PICKs than 800x1280;
+# the 800x1280 model was kept for comparison). Use: --config config/box_pipeline_config_realsense.yaml
 
-# Profil config pipeline BOX + SIZE_LABEL + OCR (domain kotak stent / balon di lab).
-# Dipakai oleh: scripts/test_webcam_box.py, scripts/eval_box_manual.py
-# Semua path relatif terhadap folder proyek (medicine_shelf_vision/).
+# Config profile of the BOX + SIZE_LABEL + OCR pipeline (stent / balloon boxes in the lab).
+# Used by the laptop live tool scripts/test_webcam_box.py; the kit (kit/) does not use this file.
+# All paths are relative to the repository folder.
 
 model:
-  # Model v4 (server runs/box_v4s.pt = models/box_v4s.pt): yolo11s-obb, augmentasi rotasi +-180 (kotak tiduran),
-  # 144 foto berlabel (90 lama + 54 sesi 28/9), dipilih lewat 5-fold CV (tools/train_best.py, 2026-09-29),
-  # diekspor ke OpenVINO untuk iGPU Intel UHD. Diukur di laptop ini (i3-1115G4), frame webcam 1920x1080, 960:
+  # Model v4 (models/box_v4s*, NOT in this repository; the kit uses models/box_y26_maxB.pt): yolo11s-obb, rotation +-180,
+  # 144 labelled photos (90 old + 54 from the 28 Sep session), chosen by 5-fold CV (2026-09-29),
+  # exported to OpenVINO for the Intel UHD iGPU. Measured on the laptop (i3-1115G4), webcam frame 1920x1080, 960:
   #   v4s OpenVINO gpu.0 53 ms (19 FPS)   v2m OpenVINO gpu.0 128 ms (8 FPS)   v4s .pt cpu 257 ms
-  #   OpenVINO gpu.1 (MX350) 1-2 detik -> jangan dipakai
-  # Webcam 1080p butuh teks lebih tajam: --weights models/box_v4s_1280_openvino_model --imgsz 736,1280
-  # Foto (tegak, 3072x4080) atau model .pt: --weights models/box_v4s.pt (imgsz jadi 1280, device cpu).
-  # Kembali ke v2: weights models/box_v2m_960_openvino_model, conf box 0.4 / size_label 0.3.
-  weights: "models/box_v4s_960_openvino_model"   # replay rs_uji1 08-10: 960 340 bacaan + AMBIL, 800x1280 129 bacaan, 0 AMBIL
-  task: "obb"                      # "obb" = kotak berputar 4 titik; "detect" = kotak lurus
-  imgsz: [544, 960]                # [tinggi, lebar]; model OpenVINO ukurannya tetap = saat ekspor
-  device: "intel:gpu.0"            # OpenVINO di iGPU Intel; "intel:cpu" kalau driver GPU bermasalah
-  iou: 0.5                         # NMS: dua deteksi dengan IoU > 0.5 dianggap objek yang sama
-  conf:                            # confidence minimum per kelas (out-of-fold CV v4, F1 terbaik)
-    box: 0.35                      #   P 0.916 R 0.915 (CV v4 mAP50-95 0.696 +- 0.044, mirip webcam 0.687)
+  #   OpenVINO gpu.1 (MX350) 1-2 s -> do not use
+  # A 1080p webcam needs sharper text: --weights models/box_v4s_1280_openvino_model --imgsz 736,1280
+  # Photos (portrait, 3072x4080) or a .pt model: --weights models/box_v4s.pt (imgsz becomes 1280, device cpu).
+  # Back to v2: weights models/box_v2m_960_openvino_model, conf box 0.4 / size_label 0.3.
+  weights: "models/box_v4s_960_openvino_model"   # replay rs_uji1 8 Oct: 960 340 reads + PICK, 800x1280 129 reads, 0 PICK
+  task: "obb"                      # "obb" = rotated 4-point boxes; "detect" = axis-aligned boxes
+  imgsz: [544, 960]                # [height, width]; an OpenVINO model has the fixed size of its export
+  device: "intel:gpu.0"            # OpenVINO on the Intel iGPU; "intel:cpu" when the GPU driver has problems
+  iou: 0.5                         # NMS: two detections with IoU > 0.5 are the same object
+  conf:                            # minimum confidence per class (out-of-fold CV v4, best F1)
+    box: 0.35                      # P 0.916 R 0.915 (CV v4 mAP50-95 0.696 +- 0.044, webcam-like 0.687)
     size_label: 0.45               #   P 0.935 R 0.926
-  cascade:                         # EKSPERIMENTAL (02-10): model KEDUA, dipanggil ulang HANYA pada kotak
-                                    #   kandidat (pick / CANDIDATE / hint inventaris tinggi) untuk OBB &
-                                    #   size_label lebih presisi, tanpa menaikkan biaya tiap frame.
-                                    #   Lihat src/box_cascade.py. Model di atas tetap jalan tiap frame seperti biasa.
+  cascade:                         # EXPERIMENTAL (2 Oct): a SECOND model, called again ONLY on candidate
+                                    #   boxes (pick / CANDIDATE / high inventory hint) for a more precise
+                                    #   OBB & size_label, without raising the cost of every frame.
+                                    #   See src/box_cascade.py. The model above still runs every frame as usual.
     enabled: false
-    weights: "models/box_v4s.pt"   #   model besar; di laptop pakai .pt (device cpu) -- OpenVINO untuk ukuran tetap,
-                                    #   tidak cocok untuk crop kandidat yang ukurannya berubah-ubah
+    weights: "models/box_v4s.pt"   #   large model; on the laptop a .pt (device cpu) -- OpenVINO has a fixed size,
+                                    #   which does not suit candidate crops of varying size
     imgsz: 1280
     device: "cpu"
-    pad_frac: 0.25                 #   konteks tambahan di sekeliling kotak kandidat (fraksi lebar/tinggi kotak)
+    pad_frac: 0.25                 #   extra context around the candidate box (fraction of the box width / height)
 
-classes:                           # nama kelas DI MODEL -> nama baku di kode
+classes:                           # class name IN THE MODEL -> standard name in the code
   box: "box"
   size_label: "size_label"
 
 grouping:
-  min_label_overlap: 0.5           # size_label hanya milik box yang memuat pusatnya / >= 50 % luasnya (label di
-                                   #   luar box = label kotak sebelah, tidak pernah dipasangkan ke box terdekat)
+  min_label_overlap: 0.5           # a size_label belongs only to the box holding its centre / >= 50 % of its area (a label
+                                   #   outside a box = the next box's label, never paired with the nearest box)
 
 ocr:
-  engine: "rapidocr"               # "rapidocr" (disarankan, CPU) atau "tesseract"
-  backend: "onnxruntime"           # mesin RapidOCR. "openvino" diuji 09-10: benchmark crop besar 2,4x lebih cepat,
-                                   #   tapi replay rs_uji1 lebih lambat (321 vs 281 ms/kotak) dan tanpa AMBIL -> TIDAK dipakai
-  min_confidence: 0.90             # token OCR di bawah ini dianggap ragu; 0.90 = 0 bacaan yakin salah pada 123 kotak dataset
-  retry_flip_below: 0.80           # dua arah baca masih ragu -> coba arah ketiga (90 derajat kanan)
-  min_crop_height: 48              # sisi terpendek crop minimal 48 px (diperbesar dulu kalau kurang)
-  every_n_frames: 15               # tiap box dibaca ulang paling cepat tiap 15 frame
-  every_n_frames_candidate: 5      # kotak AMBIL / kandidat dibaca ulang tiap 5 frame (bukti keduanya yang ditunggu)
-  max_crops_per_frame: 2           # batasi OCR per frame supaya video tetap lancar
-  max_motion_px: 6                 # kamera bergerak > 6 px per 1/30 detik (waktu sebenarnya) = buram gerak -> tidak di-OCR
-  threads: 2                       # OCR 2 thread: sisa CPU untuk deteksi (terukur: deteksi 153 -> 83 ms, OCR 338 -> 195 ms per kotak)
-  max_lost_frames: 10              # gerakan kamera tak terukur > 10 frame berturut-turut -> semua nomor kotak dilupakan
+  engine: "rapidocr"               # "rapidocr" (recommended, CPU) or "tesseract"
+  backend: "onnxruntime"           # RapidOCR engine. "openvino" tested 9 Oct: large-crop benchmark 2.4x faster,
+                                   #   but the rs_uji1 replay slower (321 vs 281 ms/box) and no PICK -> NOT used
+  min_confidence: 0.90             # OCR tokens below this are doubtful; 0.90 = 0 confident wrong reads on the 123 dataset boxes
+  retry_flip_below: 0.80           # both reading directions still doubtful -> try a third one (90 degrees right)
+  min_crop_height: 48              # shortest crop side at least 48 px (enlarged first when smaller)
+  every_n_frames: 15               # each box is read again at most every 15 frames
+  every_n_frames_candidate: 5      # PICK / candidate boxes are read again every 5 frames (their second source is awaited)
+  max_crops_per_frame: 2           # limit the OCR per frame so the video stays smooth
+  max_motion_px: 6                 # camera moving > 6 px per 1/30 s (real time) = motion blur -> not OCRed
+  threads: 2                       # OCR 2 threads: the rest of the CPU for detection (measured: detection 153 -> 83 ms, OCR 338 -> 195 ms per box)
+  max_lost_frames: 10              # camera motion not measured > 10 frames in a row -> every box number is forgotten
 
 matching:
-  history: 5                       # simpan 5 bacaan terakhir per box
-  require_consistent: 2            # butuh 2 bacaan berturut-turut yang sama sebelum hijau
+  history: 5                       # keep the last 5 reads per box
+  require_consistent: 2            # needs 2 equal reads in a row before green
   diameter_range_mm: [1.0, 10.0]
-  length_range_mm: [6, 60]         # stent / balon <= 48 mm; "L 29" terbaca "129" tidak lagi dianggap panjang 129
+  length_range_mm: [6, 60]         # stent / balloon <= 48 mm; "L 29" read as "129" is no longer taken as length 129
 
-selection:                         # alur penyeleksi satu permintaan (src/box_session.py)
-  count_s: 1.5                     # jumlah kotak di rak = median hitungan selama 1,5 detik kamera diam
-  empty_s: 2.0                     # 0 kotak selama 2 detik kamera diam -> RAK KOSONG, pencarian tidak dilanjutkan
-  gone_s: 2.0                      # kotak AMBIL hilang + slotnya kosong & diam 2 detik (slot terlihat, kamera diam)
-                                   #   -> TERAMBIL, slot kosong terverifikasi
-  recheck_s: 5.0                   # slot yang baru kosong masih diawasi 5 detik (terisi lagi -> peringatan)
-  expected_count: 0                # jumlah kotak di rak kalau diketahui dari inventori (0 = tidak diketahui);
-                                   #   terdeteksi lebih sedikit -> TIDAK ADA tidak pernah disimpulkan
+selection:                         # selection flow of one request (src/box_session.py)
+  count_s: 1.5                     # boxes on the shelf = median count over 1.5 s of still camera
+  empty_s: 2.0                     # 0 boxes for 2 s of still camera -> SHELF EMPTY, the search does not go on
+  gone_s: 2.0                      # PICK box gone + its slot empty & still for 2 s (slot visible, camera still)
+                                   #   -> TAKEN, empty slot verified
+  recheck_s: 5.0                   # a newly empty slot is watched for 5 s more (filled again -> warning)
+  expected_count: 0                # boxes on the shelf when known from the inventory (0 = unknown);
+                                   #   fewer detected -> NOT FOUND is never concluded
 
-verify:                            # verifikasi kotak yang diminta (src/box_verifier.decide_multi)
-  catalog_csv: "data/gtin_catalog.csv"   # GTIN -> produk + ukuran; hanya baris verified = 1 yang dipakai
-  min_score: 2                     # MATCH butuh >= 2 poin bukti yang cocok dan tidak ada yang bertentangan:
-                                   #   barcode GS1 (GTIN di katalog terverifikasi) = 2, teks ukuran = 1,
-                                   #   kode REF berisi ukuran = 1, GTIN dari teks OCR = 1
-  trust_unverified_catalog: false  # JANGAN diubah untuk pemakaian nyata
-  min_box_width_px: 24             # punggung lebih sempit dari ini di gambar = terlalu jauh untuk dibaca
-  ocr_full_box: true               # bukti belum cukup -> baca juga seluruh punggung (REF, teks GTIN)
-  full_box_min_width_px: 40        # ... hanya kalau punggung selebar ini (cukup dekat)
+verify:                            # verification of the requested box (src/box_verifier.decide_multi)
+  catalog_csv: "data/gtin_catalog.csv"   # GTIN -> product + size; only rows with verified = 1 are used
+  min_score: 2                     # MATCH needs >= 2 points of agreeing evidence and nothing contradicting:
+                                   #   GS1 barcode (GTIN in the verified catalogue) = 2, size text = 1,
+                                   #   REF code holding the size = 1, GTIN from OCR text = 1
+  trust_unverified_catalog: false  # do NOT change for real use
+  min_box_width_px: 24             # a spine narrower than this in the image = too far to read
+  ocr_full_box: true               # evidence not enough -> also read the whole spine (REF, GTIN text)
+  full_box_min_width_px: 40        # ... only when the spine is this wide (close enough)
 
-# Daftar tetap nama produk (huruf kecil). OCR yang salah 1-2 huruf tetap dicocokkan
-# ke entri terdekat; teks yang tidak mirip entri mana pun = produk tidak terbaca.
-# TAMBAH / KOREKSI sesuai kotak sampel asli di lab.
+# Fixed list of product names (lower case). OCR with 1-2 wrong letters is still matched
+# to the closest entry; text not similar to any entry = product not read.
+# ADD / CORRECT to match the real sample boxes in the lab.
 catalog:
   - "angiolite"
   - "xperience pro"
@@ -99,15 +99,15 @@ catalog:
   - "chroma"                       # Biosensors (task photo 13-10)
   - "sequent please neo"           # B. Braun DCB (task photo 13-10)
 
-camera:                            # Intel RealSense D455 lewat pyrealsense2, aliran warna saja; harus USB 3.x
+camera:                            # Intel RealSense D455 through pyrealsense2, colour stream only; must be USB 3.x
   backend: "realsense"
-  width: 1280                      # D455 maks 1280x800 (tidak punya 1080p)
+  width: 1280                      # D455 max 1280x800 (no 1080p)
   height: 800
   fps: 30
-  serial: ""                       # isi kalau >1 RealSense tersambung
+  serial: ""                       # set when >1 RealSense is connected
 
 output:
-  view_width: 0                    # lebar jendela tampilan (0 = ukuran asli); lewat Remmina pakai 1280
+  view_width: 0                    # width of the view window (0 = original size); 1280 over remote desktop
   screens_dir: "results/screens"
   log_csv: "results/selection_log.csv"
-  verify_log_csv: "results/verify_log.csv"   # log audit MATCH / KEDALUWARSA / AMBIL
+  verify_log_csv: "results/verify_log.csv"   # audit log MATCH / EXPIRED / PICK

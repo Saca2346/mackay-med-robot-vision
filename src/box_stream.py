@@ -1,11 +1,11 @@
 """
-Sumber video live untuk scripts/test_webcam_box.py.
+Live video sources for scripts/test_webcam_box.py.
 
-  LatestFrame : baca kamera / stream di thread terpisah dan simpan HANYA frame terbaru. Kalau deteksi
-                lebih lambat dari kamera, frame lama dilewati sehingga video tidak makin tertinggal.
-  VideoRecorder: rekam frame kamera asli di thread sendiri + waktu tiap frame (untuk putar ulang yang setia).
-  MjpegReader : baca stream MJPEG lewat HTTP (dari scripts/stream_webcam.py), misalnya webcam laptop
-                yang dikirim ke server GPU lewat tunnel SSH. Antarmukanya sama dengan cv2.VideoCapture.
+  LatestFrame : reads the camera / stream on its own thread and keeps ONLY the newest frame. When detection is
+                slower than the camera, old frames are skipped so the video does not fall further and further behind.
+  VideoRecorder: records the original camera frames on its own thread + the time of every frame (for a faithful replay).
+  MjpegReader : reads an MJPEG stream over HTTP (e.g. a webcam served by another program on this PC or the local
+                network). Same interface as cv2.VideoCapture.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import numpy as np
 
 
 class MjpegReader:
-    """Stream multipart MJPEG (tiap bagian punya Content-Length) -> read() -> (ok, frame BGR)."""
+    """Multipart MJPEG stream (every part has a Content-Length) -> read() -> (ok, BGR frame)."""
 
     def __init__(self, url: str, timeout: float = 10.0):
         self.url = url
@@ -48,7 +48,7 @@ class MjpegReader:
                     continue
                 m = re.search(rb"content-length:\s*(\d+)", self._buf[:i], re.I)
                 start = i + 4
-                if not m:                       # pembatas tanpa header panjang: lewati
+                if not m:                       # boundary without a length header: skip
                     self._buf = self._buf[start:]
                     continue
                 n = int(m.group(1))
@@ -69,10 +69,10 @@ class MjpegReader:
 
 
 class VideoRecorder:
-    """Simpan frame kamera asli ke .mp4 di thread sendiri (membaca kamera tidak ikut melambat) + waktu tiap frame
-    ke <file>.times.csv. Kamera sering memberi fps lebih rendah dari yang diminta (cahaya redup, CPU sibuk), jadi
-    putar ulang memakai waktu sebenarnya dari file ini, bukan fps yang tertulis di .mp4.
-    Antrean penuh (penulisan kalah cepat) -> frame dibuang dan dihitung di `dropped`."""
+    """Saves the original camera frames to .mp4 on its own thread (reading the camera does not slow down) + the time
+    of every frame to <file>.times.csv. Cameras often give a lower fps than requested (dim light, busy CPU), so a
+    replay uses the real times from this file, not the fps written in the .mp4.
+    Queue full (writing too slow) -> frames are dropped and counted in `dropped`."""
 
     def __init__(self, path, fps: float = 30.0, max_queue: int = 60):
         import queue
@@ -128,7 +128,7 @@ class VideoRecorder:
 
 
 def load_times(video_path) -> list[float] | None:
-    """Waktu tiap frame (detik) dari <video>.times.csv buatan VideoRecorder, atau None kalau tidak ada."""
+    """Time of every frame (s) from the <video>.times.csv written by VideoRecorder, or None when there is none."""
     p = VideoRecorder.times_path(video_path)
     if not p.exists():
         return None
@@ -138,17 +138,17 @@ def load_times(video_path) -> list[float] | None:
 
 
 class LatestFrame:
-    """Thread pembaca: get() mengembalikan frame terbaru yang belum pernah diambil; `t` = waktu frame itu diterima
-    (time.monotonic), dipakai untuk mengukur kecepatan gerak kamera dengan waktu sebenarnya."""
+    """Reader thread: get() returns the newest frame not taken yet; `t` = the time that frame arrived
+    (time.monotonic), used to measure the camera motion speed with real times."""
 
     def __init__(self, source, on_frame=None):
         self.source = source
-        self.on_frame = on_frame   # on_frame(frame, t) untuk SETIAP frame kamera (mis. rekam); harus cepat
-        self.captured = 0          # frame yang diterima dari kamera / stream
-        self.skipped = 0           # frame yang tertimpa sebelum sempat diproses
+        self.on_frame = on_frame   # on_frame(frame, t) for EVERY camera frame (e.g. recording); must be fast
+        self.captured = 0          # frames received from the camera / stream
+        self.skipped = 0           # frames overwritten before they could be processed
         self.ended = False
-        self.gap = 1               # jumlah frame kamera sejak frame yang diambil sebelumnya (1 = tidak ada yang dilewati)
-        self.t = 0.0               # waktu frame terakhir yang diambil lewat get()
+        self.gap = 1               # camera frames since the previously taken frame (1 = none skipped)
+        self.t = 0.0               # time of the last frame taken with get()
         self._frame, self._frame_t, self._seq, self._taken, self._stop = None, 0.0, 0, 0, False
         self._frame_depth, self._frame_intrinsics = None, None
         self._taken_frame, self._taken_depth, self._taken_intrinsics = None, None, None
@@ -183,7 +183,7 @@ class LatestFrame:
             self.source.release()
 
     def get(self, timeout: float = 0.5):
-        """Frame baru, atau None kalau belum ada frame baru dalam `timeout` detik / sumber sudah habis."""
+        """A new frame, or None when no new frame came within `timeout` s / the source has ended."""
         with self._cond:
             self._cond.wait_for(lambda: self.ended or self._seq != self._taken, timeout)
             if self._seq == self._taken:

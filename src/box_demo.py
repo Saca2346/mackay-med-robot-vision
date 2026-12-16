@@ -1,16 +1,16 @@
 """
-Demo permintaan teks (meeting 05-10): permintaan dokter (brand + produk + spec) -> barang di inventaris -> posisi
-rak / level -> pesan untuk software TM. Tanpa kamera.
+Text request demo (meeting 5 Oct): the doctor's request (brand + product + spec) -> item in the inventory -> shelf
+position / level -> message for the TM software. No camera.
 
-Hasil demo TIDAK PERNAH "match": teks hanya menunjukkan ke mana robot pergi. Kotak tetap diverifikasi kamera
-(test_webcam_box.py --inventaris ... --request ...) dan konfirmasi akhir tetap di dokter.
+The demo result is NEVER a "match": the text only says where the robot goes. The box is still verified by the camera
+(test_webcam_box.py --inventaris ... --request ...) and the final confirmation stays with the doctor.
 
 Status:
-  SIAP      : ada stok terverifikasi + posisinya diketahui -> robot boleh menuju posisi, lalu verifikasi kamera
-  NO_POS    : ada stok, tapi posisinya tidak ada di data/rak/posisi.csv -> perlu konfirmasi orang
-  EXPIRED   : stoknya ada, tapi semuanya sudah kedaluwarsa -> tidak pernah diambil
-  HABIS     : tidak ada stok (atau semua sudah diambil)
-  INVALID   : permintaan tidak bisa dipahami / tidak lengkap -> ulangi permintaan
+  SIAP      : verified stock + known position -> the robot may go to the position, then the camera verifies
+  NO_POS    : stock exists, but its position is not in data/rak/posisi.csv -> a person must confirm
+  EXPIRED   : stock exists, but all of it has expired -> never picked
+  HABIS     : no stock (or all of it already taken)
+  INVALID   : the request cannot be understood / is incomplete -> repeat the request
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class Position:
     rak: str
     level: str
     kolom: str = ""
-    sumber: str = ""                  # "contoh" = belum dari tim, jangan dipakai di rumah sakit
+    sumber: str = ""                  # "contoh" = example, not from the team yet; never use it in the hospital
     seksi: str = ""                   # fixed section of the level (meeting 29-10, src/box_sections.py)
 
     def __str__(self) -> str:
@@ -47,8 +47,8 @@ class Position:
 
 
 def load_positions(path: str | pathlib.Path) -> dict[str, Position]:
-    """data/rak/posisi.csv: box_id,rak,level,kolom,sumber[,seksi] -> {box_id: Position}. Baris tanpa rak/level
-    dilewati."""
+    """data/rak/posisi.csv: box_id,rak,level,kolom,sumber[,seksi] -> {box_id: Position}. Rows without rak/level
+    are skipped."""
     path = pathlib.Path(path)
     out: dict[str, Position] = {}
     if not path.exists():
@@ -76,26 +76,26 @@ def section_slot(box_id: str, positions: dict[str, Position], inv: Inventory) ->
     return [b for _, b in same].index(box_id) + 1, len(same)
 
 
-# ------------------------------------------------------------------ satu permintaan
+# ------------------------------------------------------------------ one request
 @dataclass
 class LookupResult:
-    text: str                                      # permintaan apa adanya
+    text: str                                      # the request as given
     status: str
     request: Request | None = None
     box: InvBox | None = None
     position: Position | None = None
     reason: str = ""
-    stock: list[str] = field(default_factory=list)  # semua box_id yang cocok (urut FEFO)
+    stock: list[str] = field(default_factory=list)  # every matching box_id (FEFO order)
     time: str = ""
     slot: int | None = None                        # place in its section among the boxes on the shelf (section_slot)
     section_boxes: int = 0
 
 
 def pick_box(cands: list[InvBox], positions: dict[str, Position]) -> tuple[InvBox | None, str]:
-    """Kotak yang dikirim ke robot dari `cands` (sudah urut FEFO, tidak kosong, tidak ada yang kedaluwarsa)
-    -> (kotak, SIAP | NO_POS).
-    FEFO ketat: selalu kotak pertama. Kalau posisinya tidak diketahui -> NO_POS (orang memutuskan); TIDAK pindah ke
-    kotak berikutnya yang posisinya ada, supaya kotak yang lebih dulu kedaluwarsa tidak terlewat diam-diam."""
+    """The box sent to the robot from `cands` (already in FEFO order, not empty, none expired)
+    -> (box, SIAP | NO_POS).
+    Strict FEFO: always the first box. When its position is unknown -> NO_POS (a person decides); it does NOT move
+    on to the next box with a known position, so a box that expires sooner is never skipped silently."""
     first = cands[0]
     return first, (SIAP if first.box_id in positions else NO_POS)
 
@@ -137,8 +137,8 @@ def lookup(text: str, inv: Inventory, positions: dict[str, Position], today: dt.
 
 # ------------------------------------------------------------------ keluaran
 def to_tm_message(res: LookupResult) -> dict:
-    """Pesan untuk software TM / modul berikutnya (AMR, lengan). Format sementara sampai tim menyepakati kontraknya:
-    satu objek JSON datar, kunci bahasa Inggris, nilai kosong = "" (bukan null) supaya mudah dibaca di sisi TM."""
+    """Message for the TM software / the next module (AMR, arm). Provisional format until the team agrees on the
+    contract: one flat JSON object, English keys, empty value = "" (not null) so it is easy to read on the TM side."""
     req, box, pos = res.request, res.box, res.position
     return {
         "time": res.time,
@@ -157,13 +157,13 @@ def to_tm_message(res: LookupResult) -> dict:
         "slot": "" if res.slot is None else res.slot,
         "section_boxes": res.section_boxes or "",
         "stock_count": len(res.stock),
-        "needs_doctor_confirmation": True,      # selalu: konfirmasi akhir ada di dokter (meeting 05-10)
+        "needs_doctor_confirmation": True,      # always: the final confirmation is the doctor's (meeting 5 Oct)
         "reason": res.reason,
     }
 
 
 def to_text(res: LookupResult) -> str:
-    """Teks pendek untuk layar dokter / log: apa yang didengar dan diputuskan sistem."""
+    """Short text for the doctor's screen / the log: what the system heard and decided."""
     lines = [f"Request    : {res.text}"]
     if res.request is not None:
         lines.append(f"Understood : {describe_request(res.request)}")

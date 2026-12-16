@@ -1,12 +1,11 @@
 """
-Membaca teks di dalam crop size_label.
+Reads the text inside a size_label crop.
 
-Engine default: RapidOCR (model PP-OCR milik PaddleOCR yang sudah dikonversi ke
-ONNX, jalan di onnxruntime CPU, cukup `pip install rapidocr-onnxruntime`).
-Cadangan: Tesseract (pytesseract), yang sudah dipakai modul lama proyek ini.
+Default engine: RapidOCR (PaddleOCR's PP-OCR models converted to ONNX, running on onnxruntime).
+Fallback: Tesseract (pytesseract).
 
-OCR hanya dijalankan pada crop size_label (kecil), tidak pada seluruh frame,
-dan tidak di setiap frame -- lihat scripts/test_webcam_box.py.
+OCR runs only on the (small) size_label crops, not on the whole frame,
+and not on every frame -- see scripts/test_webcam_box.py.
 """
 from __future__ import annotations
 
@@ -92,22 +91,23 @@ class SizeTextReader:
     def __init__(self, engine: str = "rapidocr", retry_flip_below: float = 0.80, det_limit=("max", 1280),
                  threads: int = 0, use_cuda: bool = False, backend: str = "onnxruntime",
                  fast_lines: bool = False, fast_min_side: int = 40, cuda_options: dict | None = None):
-        """det_limit: ukuran gambar untuk detektor teks RapidOCR. Bawaan RapidOCR ("min", 736) memperbesar crop
-        panjang-tipis sampai detektor gagal (tidak ada teks sama sekali) dan 10x lebih lambat; ("max", 1280)
-        membaca paling banyak di 89 crop size_label dataset (lihat docs/BOX_PIPELINE.md).
-        threads: thread CPU untuk satu mesin OCR (0 = semua core). Beberapa mesin OCR paralel yang masing-masing
-        memakai SEMUA core saling berebut (terukur 1-2 detik per kotak di server) -> bagi core per mesin.
-        use_cuda: OCR di GPU NVIDIA (butuh paket onnxruntime-gpu); kalau tidak tersedia RapidOCR kembali ke CPU.
-        backend: "onnxruntime" (bawaan) atau "openvino" (CPU Intel). Uji 09-10 di laptop i3: crop punggung besar
-        640 vs 1556 ms (teks identik 24/24), TAPI replay pipeline (crop size_label kecil, ukuran berubah-ubah)
-        321 vs 281 ms per kotak dan tanpa AMBIL -> jangan dipakai tanpa replay ulang. Gagal dimuat -> onnxruntime.
+        """det_limit: image size for RapidOCR's text detector. RapidOCR's default ("min", 736) enlarges long thin
+        crops until the detector fails (no text at all) and is 10x slower; ("max", 1280) read the most on the 89
+        size_label crops of the dataset.
+        threads: CPU threads for one OCR engine (0 = all cores). Several parallel OCR engines that each use ALL cores
+        fight each other (measured 1-2 s per box on the server) -> share the cores between engines.
+        use_cuda: OCR on an NVIDIA GPU (needs the onnxruntime-gpu package); when not available RapidOCR falls back to
+        the CPU.
+        backend: "onnxruntime" (default) or "openvino" (Intel CPU). Test 9 Oct on a laptop i3: large spine crop
+        640 vs 1556 ms (identical text 24/24), BUT the pipeline replay (small size_label crops of varying size)
+        321 vs 281 ms per box and no PICK -> do not use it without a new replay. Fails to load -> onnxruntime.
         fast_lines: read() first tries the recogniser alone on lines cut by cut_lines() (no text-detection model, which
         is ~89 % of one OCR call), in the crop's own orientation and turned 180 degrees; only a clear read (mean
         confidence >= retry_flip_below and a word of >= 4 characters, the same rule as below) is kept, anything else
-        goes the normal way. Off by default. Synthetic bench 3 Dec (ocr_bench.py): same reads, 0 wrong, 2-2.4x faster
+        goes the normal way. Off by default. Synthetic bench 3 Dec: same reads, 0 wrong, 2-2.4x faster
         at 100-140 px crops; slower below ~40 px (fast_min_side), so smaller crops skip it. Needs rapidocr >= 2.
         cuda_options (with use_cuda, rapidocr >= 2): onnxruntime CUDA provider options, e.g. {"gpu_mem_limit": 1 << 30,
-        "arena_extend_strategy": "kSameAsRequested", "cudnn_conv_algo_search": "HEURISTIC"} (docs/TIME_BASED_DETECTION.md).
+        "arena_extend_strategy": "kSameAsRequested", "cudnn_conv_algo_search": "HEURISTIC"}.
         RapidOCR's own defaults (kNextPowerOfTwo, EXHAUSTIVE) are kept when None."""
         self.engine_name = engine
         self.retry_flip_below = retry_flip_below
@@ -120,7 +120,7 @@ class SizeTextReader:
                 self._engine = RapidOCR(det_limit_type=det_limit[0], det_limit_side_len=det_limit[1])
             except ImportError:
                 try:
-                    # rapidocr_onnxruntime hanya ada untuk Python < 3.13; penerusnya paket `rapidocr` (>= 2)
+                    # rapidocr_onnxruntime exists only for Python < 3.13; its successor is the `rapidocr` package (>= 2)
                     from rapidocr import RapidOCR
                     params = {"Det.limit_type": det_limit[0], "Det.limit_side_len": det_limit[1]}
                     if threads > 0:
@@ -138,16 +138,16 @@ class SizeTextReader:
                             if threads > 0:
                                 ov["EngineConfig.openvino.inference_num_threads"] = int(threads)
                             self._engine = RapidOCR(params=ov)
-                        except Exception as e:  # noqa: BLE001 - OpenVINO tidak ada / gagal -> mesin bawaan
+                        except Exception as e:  # noqa: BLE001 - no OpenVINO / it failed -> the default engine
                             print(f"[ocr] OpenVINO tidak bisa dipakai ({type(e).__name__}: {e}) -> onnxruntime")
                     self.backend = "openvino" if self._engine is not None else "onnxruntime"
                     if self._engine is None:
                         self._engine = RapidOCR(params=params)
                     self._api = 2
-                    # tanpa ini setiap crop tanpa teks mencetak "[WARNING] The text detection result is empty"
+                    # without this every crop without text prints "[WARNING] The text detection result is empty"
                     logging.getLogger("RapidOCR").setLevel(logging.ERROR)
                 except ImportError as e:
-                    # rapidocr >= 2 tidak memasang onnxruntime sendiri -> ImportError saat RapidOCR() dibuat
+                    # rapidocr >= 2 does not install onnxruntime itself -> ImportError when RapidOCR() is created
                     print(f"[ocr] RapidOCR tidak bisa dipakai ({e}) -> coba tesseract. "
                           "Pasang: pip install rapidocr onnxruntime")
                     self.engine_name = "tesseract"
@@ -157,7 +157,7 @@ class SizeTextReader:
             except ImportError:
                 raise SystemExit("OCR tidak tersedia. Pasang: pip install rapidocr onnxruntime "
                                  "(disarankan) atau pytesseract + program Tesseract.")
-        # pemanasan: panggilan pertama memuat model OCR (lambat), jangan ikut dihitung
+        # warm-up: the first call loads the OCR models (slow), keep it out of the timings
         self._run(np.full((48, 160, 3), 255, dtype=np.uint8))
 
     def _run(self, img: np.ndarray, use_cls: bool = True) -> list[OcrToken]:
@@ -169,7 +169,7 @@ class SizeTextReader:
                 result = [] if out.txts is None else list(zip(out.boxes, out.txts, out.scores))
             if not result:
                 return []
-            # urutkan baca: atas->bawah, kiri->kanan
+            # reading order: top -> bottom, left -> right
             result = sorted(result, key=lambda r: (round(np.mean([p[1] for p in r[0]]) / 20), np.mean([p[0] for p in r[0]])))
             return [OcrToken(str(r[1]).strip(), float(r[2]), np.asarray(r[0], np.float32))
                     for r in result if str(r[1]).strip()]
@@ -188,12 +188,12 @@ class SizeTextReader:
 
     def read(self, crop: np.ndarray) -> OcrResult:
         """
-        Baca satu crop size_label. Teks ukuran di punggung kemasan berjalan SEPANJANG punggung
-        (Terumo, Boston Scientific, iVascular sama), jadi crop yang tegak dibaca dulu setelah diputar
-        90 derajat ke kiri, crop yang mendatar dibaca apa adanya; arah lain hanya dicoba kalau hasilnya
-        belum jelas. Skor arah = jumlah karakter terbaca x confidence: arah yang salah memecah teks jadi
-        potongan pendek ("2", "75", "<L>") padahal arah benar membaca "2.75", "Accuforce".
-        Terbalik 180 derajat ditangani classifier arah bawaan RapidOCR.
+        Read one size_label crop. The size text on a package spine runs ALONG the spine
+        (Terumo, Boston Scientific, iVascular alike), so an upright crop is read first after turning it
+        90 degrees to the left, a horizontal crop is read as it is; other directions are only tried when the
+        result is not clear yet. Direction score = characters read x confidence: the wrong direction splits the text
+        into short pieces ("2", "75", "<L>") while the right one reads "2.75", "Accuforce".
+        Upside down (180 degrees) is handled by RapidOCR's own direction classifier.
         """
         t0 = time.perf_counter()
         if crop is None or crop.size == 0 or min(crop.shape[:2]) < 4:
@@ -215,7 +215,7 @@ class SizeTextReader:
                 best = (score, res)
             b = best[1]
             if b.tokens and b.mean_conf >= self.retry_flip_below and max(len(t.text) for t in b.tokens) >= 4:
-                break                                        # jelas terbaca: arah lain tidak perlu dicoba
+                break                                        # read clearly: no need to try other directions
         res = best[1]
         res.ms = (time.perf_counter() - t0) * 1000.0
         return res
@@ -240,7 +240,7 @@ class SizeTextReader:
         return None
 
     def read_orient(self, crop: np.ndarray, rot) -> OcrResult:
-        """Baca crop dalam SATU arah (rot = None atau konstanta cv2.ROTATE_*)."""
+        """Read the crop in ONE direction (rot = None or a cv2.ROTATE_* constant)."""
         return self.read_once(crop if rot is None or crop is None or crop.size == 0 else cv2.rotate(crop, rot))
 
     def read_as_is(self, img: np.ndarray) -> OcrResult:
@@ -251,7 +251,7 @@ class SizeTextReader:
         return OcrResult(tokens=self._run(img, use_cls=False))
 
     def read_once(self, img: np.ndarray) -> OcrResult:
-        """Satu kali baca tanpa mencoba arah lain (teks panjang yang arahnya sudah diketahui, mis. REF)."""
+        """One read without trying other directions (long text whose direction is already known, e.g. REF)."""
         t0 = time.perf_counter()
         if img is None or img.size == 0 or min(img.shape[:2]) < 4:
             return OcrResult()
