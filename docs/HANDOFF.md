@@ -31,6 +31,10 @@ The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md
   40 / 40 webcam-set requests to exactly their box, 21 / 21 absent requests to no slot. Location is NOT evidence: the
   map in this data is right by construction; a picking rule that trusts it would need the owner's written decision
   (AGENTS.md rule 1). Not run with the model yet.
+* Results per catalogue product / GTIN (owner, 16 Dec): `eval/catalog_report.py` (last step of `eval/RUN_ALL.bat`)
+  reads the result files only (no model): per product of `PRODUCTS` and per row of `data/gtin_catalog.csv`, right /
+  asked and wrong boxes (every-box runs), time to PICK (defaults), location mode, Leo's photos, barcode size check;
+  tested sizes without a GTIN row listed. Checked on the laptop with the AI PC outputs of 10 Nov (`rd_zh`, `fqzg*`).
 
 ## 2026-12-15 (evening) - Claude Code (desktop session): license AGPL-3.0
 

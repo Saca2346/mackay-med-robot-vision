@@ -44,3 +44,5 @@ eval/data/
 eval/gtin_pair_out/
 eval/slot_out/
 eval/run_all_log.txt
+eval/catalog_report.md
+eval/catalog_report.csv

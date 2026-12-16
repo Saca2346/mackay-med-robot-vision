@@ -61,7 +61,8 @@ Double-click `kit\2_RUN_EXAMPLES.bat`. Expected: Task 1 Drive photo PICK box 1, 
 Task 2 Drive photo PICK box 17, Task 3 K04 and K10 PICK, `angiolite 4 x 29` no box verified. Outputs in `kit\output\`.
 
 **One click for steps 6-8:** `eval\RUN_ALL.bat` runs the GTIN pairing (step 7), the location mode (step 8) and the
-full evaluation (step 6, the long one, last) one after another without stopping, and writes everything they print to
+full evaluation (step 6, the long one) one after another without stopping, then writes the results per catalogue
+product and per catalogue GTIN (`eval\catalog_report.md` / `.csv`, step 9), and logs everything to
 `eval\run_all_log.txt`. Each test can also be started on its own as below.
 
 ## 6. Full evaluation: accuracy and time on every image set
@@ -112,13 +113,22 @@ Output `eval\slot_out\summary.md` (right / wrong / time per mode and set) and `s
 The shelf map here is right by construction (same-day inventory and positions); on the robot it must be kept up to
 date, and MOVED shows why a location alone is not enough to pick.
 
-## 9. Send the results back
+## 9. Results per catalogue product and GTIN
 
-Zip `aipc\tasks\out\eval1216_*`, `eval\gtin_pair_out\`, `eval\slot_out\` and `eval\run_all_log.txt` and put them in the team Drive folder (not
+`kit\venv\Scripts\python.exe eval\catalog_report.py` (the last step of `RUN_ALL.bat`; it only reads result files,
+no model). `eval\catalog_report.md`: for each of the 14 product names and each of the 28 catalogue GTINs, the right /
+asked boxes and wrong boxes of the every-box runs, the median and max time to PICK with the defaults, the location
+mode, Leo's photos, and the GTIN barcodes seen on Leo's photos (size read on the same box = catalogue size). Sizes that
+were tested but have no GTIN row yet are listed at the end; products never asked show "not tested".
+
+## 10. Send the results back
+
+Zip `aipc\tasks\out\eval1216_*`, `eval\gtin_pair_out\`, `eval\slot_out\`, `eval\catalog_report.md` / `.csv` and
+`eval\run_all_log.txt` and put them in the team Drive folder (not
 in Git, not in a public place: the crops are hospital photos). Claude then builds the confusion matrices, the time per
 set, the cross-check of Leo's photos against their barcodes and the location-mode comparison.
 
-## 10. If something goes wrong
+## 11. If something goes wrong
 
 | Message | Fix |
 | --- | --- |
