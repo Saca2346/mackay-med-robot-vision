@@ -1,12 +1,10 @@
 """
-Deteksi box + size_label memakai model YOLO hasil training sendiri.
+Box + size_label detection with our own trained YOLO model.
 
-Kenapa lewat Ultralytics (bukan decoder ONNX manual seperti src/detector.py):
-model kita bertipe OBB (kotak berputar, 4 titik), dan format keluaran ONNX
-OBB berbeda antar versi YOLO (YOLO11 vs YOLO26). Ultralytics membaca file
-.onnx maupun .pt dan mengembalikan hasil dalam format yang sama, jadi kode ini
-tidak perlu diubah saat model diganti. Inferensi tetap di CPU (onnxruntime)
-sehingga jalan di laptop MX350 tanpa GPU.
+Why through Ultralytics (not a hand-written ONNX decoder): our model is OBB (rotated boxes, 4 points), and the
+OBB ONNX output format differs between YOLO versions (YOLO11 vs YOLO26). Ultralytics reads .onnx as well as .pt
+files and returns the results in the same format, so this code does not change when the model is replaced. It also
+runs on the CPU (onnxruntime), e.g. on a laptop without a GPU.
 """
 from __future__ import annotations
 
@@ -20,15 +18,15 @@ from src.box_geometry import center, frac_inside, point_in_poly, poly_area, to_p
 
 @dataclass
 class Det:
-    cls: str            # "box" atau "size_label"
+    cls: str            # "box" or "size_label"
     conf: float         # confidence model, 0..1
-    poly: np.ndarray    # (4, 2) titik sudut dalam piksel
+    poly: np.ndarray    # (4, 2) corner points in pixels
 
 
 @dataclass
 class BoxGroup:
     box: Det
-    labels: list[Det] = field(default_factory=list)   # size_label milik box ini (boleh >1, mis. Terumo)
+    labels: list[Det] = field(default_factory=list)   # size_labels of this box (may be >1, e.g. Terumo)
 
 
 class BoxDetector:
@@ -37,8 +35,8 @@ class BoxDetector:
                  fixed_input: bool = False):
         from ultralytics import YOLO
 
-        # imgsz boleh [tinggi, lebar] untuk model ekspor ukuran tetap (mis. OpenVINO 736x1280 untuk webcam 16:9).
-        # Model .pt tidak punya ukuran tetap dan tidak bisa memakai device "intel:..." (itu khusus OpenVINO).
+        # imgsz may be [height, width] for a fixed-size exported model (e.g. OpenVINO 736x1280 for a 16:9 webcam).
+        # A .pt model has no fixed size and cannot use the device "intel:..." (that is OpenVINO only).
         # fixed_input (config model.fixed_input): a .pt model keeps [h, w] and gets the full letterbox of that size,
         # exactly like the fixed-size OpenVINO export (used to compare .pt models on a server GPU with the laptop:
         # 17-10, v4 found 20 boxes as OpenVINO 544x960, 20 as .pt fixed 544x960, 19 as .pt 544x960 with minimal
@@ -57,10 +55,10 @@ class BoxDetector:
         self.device = device
         self.conf = {"box": 0.35, "size_label": 0.25, **(conf or {})}
         self.iou = iou
-        # nama kelas di model -> nama baku ("box" / "size_label"); huruf besar/kecil diabaikan
+        # class name in the model -> standard name ("box" / "size_label"); upper / lower case ignored
         alias = class_alias or {"box": "box", "size_label": "size_label"}
         self.alias = {str(v).lower(): k for k, v in alias.items()}
-        # pemanasan: panggilan pertama selalu lambat (memuat / mengompilasi model), jangan ikut dihitung di FPS
+        # warm-up: the first call is always slow (loading / compiling the model), keep it out of the FPS
         h, w = imgsz if isinstance(imgsz, (list, tuple)) else (imgsz, imgsz)
         self.model.predict(np.zeros((h, w, 3), dtype=np.uint8), imgsz=imgsz, device=device, rect=self.rect,
                            verbose=False)
@@ -69,7 +67,7 @@ class BoxDetector:
         return self.alias.get(str(name).lower())
 
     def detect(self, frame: np.ndarray) -> tuple[list[Det], float]:
-        """Satu frame -> daftar deteksi + waktu inferensi (ms)."""
+        """One frame -> list of detections + inference time (ms)."""
         t0 = time.perf_counter()
         r = self.model.predict(frame, imgsz=self.imgsz, conf=min(self.conf.values()), iou=self.iou,
                                device=self.device, rect=self.rect, verbose=False)[0]
@@ -97,13 +95,14 @@ class BoxDetector:
 
 def group_labels(dets: list[Det], min_overlap: float = 0.5) -> tuple[list[BoxGroup], list[Det]]:
     """
-    Pasangkan tiap size_label ke box induknya.
-      1. Titik pusat size_label berada DI DALAM poligon box -> box itu induknya
-         (kalau lebih dari satu box memuatnya, pilih box terkecil = paling spesifik).
-      2. Kalau tidak ada yang memuat: box yang memuat bagian TERBESAR luas size_label, asalkan >= min_overlap.
-      3. Selain itu -> size_label yatim (orphan), tidak dipakai.
-    Size_label di luar box TIDAK dipasangkan ke box terdekat: di rak itu hampir selalu label kotak SEBELAH yang
-    kotaknya sendiri tidak terdeteksi (terukur di rekaman w300), dan teksnya akan terbaca sebagai kotak yang salah.
+    Pair every size_label with its parent box.
+      1. The size_label's centre lies INSIDE the box polygon -> that box is the parent
+         (when more than one box contains it, take the smallest box = the most specific).
+      2. When no box contains it: the box holding the LARGEST part of the size_label's area, if >= min_overlap.
+      3. Otherwise -> an orphan size_label, not used.
+    A size_label outside every box is NOT paired with the nearest box: on the shelf it is almost always the label
+    of the NEXT box, whose own box was not detected (measured on w300 recordings), and its text would be read as
+    the wrong box.
     """
     boxes = [d for d in dets if d.cls == "box"]
     groups = [BoxGroup(box=b) for b in boxes]

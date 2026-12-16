@@ -1,26 +1,26 @@
 """
-Membuka kamera untuk pipeline box: pilih kamera, resolusi, backend dan format.
+Opens the camera for the box pipeline: camera choice, resolution, backend and format.
 
-Laptop Lenovo + webcam eksternal HP w300 (diuji 2026-09-27):
-  kamera 0 = HP w300      1920x1080 30 fps (MSMF + MJPG), DSHOW hanya 20 fps
-  kamera 1 = kamera laptop 640x480 maksimum
-Nomor kamera di Windows bisa berubah (colok / cabut USB, urutan boot), jadi index "auto" memilih kamera dengan
-resolusi terbesar, yaitu webcam eksternal kalau terpasang.
+Lenovo laptop + external HP w300 webcam (tested 2026-09-27):
+  camera 0 = HP w300      1920x1080 30 fps (MSMF + MJPG), DSHOW only 20 fps
+  camera 1 = laptop camera 640x480 maximum
+Camera numbers on Windows can change (USB plugged / unplugged, boot order), so index "auto" picks the camera with
+the largest resolution, i.e. the external webcam when it is connected.
 
-Intel RealSense (D435 / D435i / D415, dari 2026-10-08): beda jalur sama sekali dari webcam UVC biasa di atas.
-Satu RealSense muncul sebagai BEBERAPA node video ke Windows sekaligus (warna, depth, 2x inframerah) -- index
-"auto" (pilih resolusi terbesar) bisa salah ambil node depth/inframerah, bukan warna. Set `backend: "realsense"`
-di config supaya dibuka lewat pyrealsense2 langsung ke aliran WARNA saja (deteksi kotak tidak butuh depth),
-bukan lewat enumerasi index MSMF/DSHOW. `pip install pyrealsense2` dulu (lihat requirements_box.txt).
+Intel RealSense (D435 / D435i / D415, from 2026-10-08): a completely different path from the plain UVC webcams above.
+One RealSense shows up as SEVERAL video nodes in Windows at once (colour, depth, 2x infrared) -- index "auto" (largest
+resolution) can pick the depth / infrared node instead of colour. Set `backend: "realsense"` in the config so it is
+opened through pyrealsense2 straight to the COLOUR stream (box detection needs no depth), not through MSMF/DSHOW index
+enumeration. `pip install pyrealsense2` first.
 """
 from __future__ import annotations
 
 import os
 import time
 
-# Akselerasi hardware MSMF (DXVA) untuk dekode MJPG: tanpa itu FPS sama (7.3) tapi kamera siap 11 s lebih cepat,
-# dan error "can't grab frame -2147024882" (0x8007000E) yang muncul sesekali saat OpenVINO memakai iGPU yang sama
-# dihindari. Harus diset sebelum VideoCapture MSMF pertama dibuka.
+# MSMF hardware acceleration (DXVA) for MJPG decoding: without it the FPS is the same (7.3) but the camera is ready
+# 11 s sooner, and the occasional "can't grab frame -2147024882" (0x8007000E) error while OpenVINO uses the same iGPU
+# is avoided. Must be set before the first MSMF VideoCapture is opened.
 os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 
 import cv2  # noqa: E402
@@ -48,14 +48,14 @@ def _open(index: int, width: int, height: int, fps: float, backend: str, fourcc:
 
 
 def list_cameras(max_index: int = 4, backend: str = "msmf") -> list[tuple[int, int, int]]:
-    """[(index, lebar maks, tinggi maks)] untuk kamera yang bisa dibuka (minta 3840x2160, lihat yang didapat).
-    Berhenti di nomor pertama yang tidak ada (nomor kamera Windows berurutan), jadi tidak ada peringatan OpenCV
-    untuk nomor kosong."""
+    """[(index, max width, max height)] for the cameras that open (asks for 3840x2160, reports what it got).
+    Stops at the first number that does not exist (Windows numbers cameras in order), so OpenCV prints no warning
+    for empty numbers."""
     out = []
     log = getattr(getattr(cv2, "utils", None), "logging", None)
     old = log.getLogLevel() if log else None
     if log:
-        log.setLogLevel(log.LOG_LEVEL_ERROR)          # "can't be used to capture by index" untuk nomor kosong
+        log.setLogLevel(log.LOG_LEVEL_ERROR)          # "can't be used to capture by index" for empty numbers
     try:
         for i in range(max_index):
             cap = _open(i, 3840, 2160, 0, backend, "MJPG")
@@ -72,10 +72,10 @@ def list_cameras(max_index: int = 4, backend: str = "msmf") -> list[tuple[int, i
 
 
 class ReconnectingCamera:
-    """cv2.VideoCapture yang menyambung ulang sendiri. Driver webcam USB di Windows sesekali gagal (MSMF
-    "can't grab frame", kabel longgar, kamera sempat dipakai program lain): read() yang gagal membuka ulang kamera
-    yang sama (maks `retries` kali berturut-turut, jeda makin lama) dan setelah 2 kali gagal mencoba backend DSHOW
-    (20 fps, tapi driver berbeda). Antarmuka sama dengan VideoCapture: read(), isOpened(), release()."""
+    """cv2.VideoCapture that reconnects by itself. USB webcam drivers on Windows fail now and then (MSMF
+    "can't grab frame", loose cable, camera briefly used by another program): a failed read() reopens the same
+    camera (at most `retries` times in a row, waiting longer each time) and after 2 failures tries the DSHOW backend
+    (20 fps, but a different driver). Same interface as VideoCapture: read(), isOpened(), release()."""
 
     def __init__(self, index: int, cam_cfg: dict, retries: int = 6):
         self.index, self.cfg, self.retries = index, dict(cam_cfg), retries
@@ -116,11 +116,11 @@ class ReconnectingCamera:
 
 
 class RealSenseCamera:
-    """Kamera Intel RealSense lewat pyrealsense2 -- hanya aliran WARNA, tidak mengaktifkan depth sama sekali
-    (deteksi kotak/OCR cuma butuh RGB; depth_estimator.py punya jalur sendiri kalau nanti dipakai bersama).
-    `cam_cfg["serial"]` opsional: nomor seri device kalau ada lebih dari satu RealSense tersambung, kosongkan
-    untuk pakai yang pertama ditemukan. Antarmuka sama dengan ReconnectingCamera: isOpened(), read(), release()
-    -- jadi kode lain (stream_webcam.py, test_webcam_box.py, enroll_gtin.py) tidak perlu tahu bedanya."""
+    """Intel RealSense camera through pyrealsense2 -- the COLOUR stream only, depth is not enabled at all
+    (box detection / OCR need only RGB; depth has its own path when used).
+    `cam_cfg["serial"]` is optional: the device serial number when more than one RealSense is connected; leave it
+    empty to use the first one found. Same interface as ReconnectingCamera: isOpened(), read(), release()
+    -- so other code (test_webcam_box.py) does not need to know the difference."""
 
     def __init__(self, cam_cfg: dict, retries: int = 6):
         try:
@@ -161,8 +161,8 @@ class RealSenseCamera:
             self.align = self.rs.align(self.rs.stream.color)
 
     def color_profiles(self) -> set[tuple[int, int, int]]:
-        """Profil warna yang ditawarkan kamera: {(lebar, tinggi, fps)}. Bergantung model dan jenis USB (USB 2 jauh
-        lebih sedikit dari USB 3)."""
+        """Colour profiles the camera offers: {(width, height, fps)}. Depends on the model and the USB type (USB 2
+        offers far fewer than USB 3)."""
         out = set()
         for d in self.rs.context().devices:
             if self.cfg.get("serial") and d.get_info(self.rs.camera_info.serial_number) != str(self.cfg["serial"]):
@@ -180,11 +180,11 @@ class RealSenseCamera:
         try:
             self._begin(*want)
         except RuntimeError as e:
-            if "resolve" not in str(e).lower():        # "Couldn't resolve requests" = profil itu tidak ada di kamera
+            if "resolve" not in str(e).lower():        # "Couldn't resolve requests" = the camera has no such profile
                 raise
             have = self.color_profiles()
-            # terdekat yang tidak melebihi permintaan: utamakan fps >= 15 (di bawah itu pelacakan kotak patah-patah),
-            # lalu piksel terbanyak, lalu fps tertinggi. D455 di USB 2: 1280x720@15 menang atas 1280x800@8.
+            # the closest one not above the request: prefer fps >= 15 (below that box tracking stutters),
+            # then the most pixels, then the highest fps. D455 on USB 2: 1280x720@15 wins over 1280x800@8.
             ok = [p for p in have if p[0] * p[1] <= want[0] * want[1] and p[2] <= want[2]]
             ok = [p for p in ok if p[2] >= min(15, want[2])] or ok
             alt = max(ok, key=lambda p: (p[0] * p[1], p[2])) if ok else None
@@ -250,13 +250,13 @@ class RealSenseCamera:
 
 
 def open_camera(cam_cfg: dict, index_override=None):
-    """-> (cam, index, (lebar, tinggi) yang benar-benar didapat); cam = ReconnectingCamera atau RealSenseCamera.
-    cam_cfg = bagian 'camera' dari config."""
+    """-> (cam, index, (width, height) actually obtained); cam = ReconnectingCamera or RealSenseCamera.
+    cam_cfg = the 'camera' section of the config."""
     backend = str(cam_cfg.get("backend", "msmf")).lower()
     if backend == "realsense":
         try:
-            cam = RealSenseCamera(cam_cfg)             # tidak ada enumerasi index: SDK bicara ke device langsung
-        except RuntimeError as e:                      # SDK belum terpasang / kamera tidak ada / izin USB (udev)
+            cam = RealSenseCamera(cam_cfg)             # no index enumeration: the SDK talks to the device directly
+        except RuntimeError as e:                      # SDK not installed / no camera / USB permission (udev)
             print(f"[camera] cannot open the RealSense: {e}", flush=True)
             return None, "realsense", None
         ok, frame = cam.read()
@@ -280,8 +280,8 @@ def open_camera(cam_cfg: dict, index_override=None):
 
 
 def sharpness(frame: np.ndarray, frac: float = 0.5) -> float:
-    """Ketajaman bagian tengah frame (varians Laplacian pada gambar abu-abu lebar 640 px).
-    Webcam fokus tetap: geser jarak kotak sampai angka ini paling tinggi."""
+    """Sharpness of the centre of the frame (Laplacian variance on a grey image 640 px wide).
+    Fixed-focus webcam: move the box distance until this number is highest."""
     h, w = frame.shape[:2]
     y0, x0 = int(h * (1 - frac) / 2), int(w * (1 - frac) / 2)
     c = frame[y0:h - y0, x0:w - x0]

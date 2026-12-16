@@ -1,13 +1,13 @@
 """
-Stress test penyeleksi: daftar permintaan dijalankan bergiliran, tiap barang diberi batas waktu (default 90 s).
-Barang yang belum AMBIL dalam batas waktu dilewati dan dicatat; hasil tiap barang ditulis ke CSV untuk
-dibandingkan antar uji (laptop vs server, sebelum vs sesudah perbaikan).
+Selector stress test: a list of requests run one after the other, each item with a time limit (default 90 s).
+Items without a PICK within the limit are skipped and recorded; the result of every item is written to a CSV to
+compare tests (laptop vs server, before vs after a fix).
 
-File rencana (dibuat scripts/stress_plan.py, boleh diedit tangan), satu baris per langkah:
-  # BAGIAN 1: 20 kotak bergiliran        -> judul bagian (dicatat di kolom "bagian")
-  angiolite 2.5 29   # K15                -> satu permintaan (teks sesudah # hanya catatan)
-  ! ubah 5 kotak: K03 balik, ...          -> JEDA: kamera tetap jalan, ketik "lanjut" di terminal untuk meneruskan
-Barang tidak diambil (cukup AMBIL), jadi inventaris tidak berubah.
+Plan file (may be edited by hand), one line per step:
+  # BAGIAN 1: 20 kotak bergiliran        -> section title (recorded in the "bagian" column)
+  angiolite 2.5 29   # K15                -> one request (text after # is only a note)
+  ! ubah 5 kotak: K03 balik, ...          -> PAUSE: the camera keeps running, type "lanjut" in the terminal to go on
+Items are not taken (a PICK is enough), so the inventory does not change.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ import pathlib
 import statistics
 from dataclasses import dataclass, field
 
-CONFIRM_S = 2.0          # AMBIL harus bertahan sekian detik (tidak langsung BATAL) supaya dihitung berhasil
-TIDAK_ADA_HOLD_S = 3.0
+CONFIRM_S = 2.0          # a PICK must hold this many seconds (not CANCELLED at once) to count as found
+TIDAK_ADA_HOLD_S = 3.0   # NOT FOUND must hold this many seconds -> next item
 PICK_NOT_TAKEN = "PICK NOT TAKEN"   # list mode: verified, but the box was not taken within the time limit
-OK = ("PICK", "TAKEN")  # results that count as found   # TIDAK ADA bertahan sekian detik -> barang berikutnya
+OK = ("PICK", "TAKEN")  # results that count as found
 
 
 @dataclass
@@ -65,11 +65,11 @@ class StressRun:
     _taken: tuple | None = None          # (time, box number, reason) of TAKEN for the current item
     rows: list = field(default_factory=list)
     _t0: float = 0.0
-    _found: tuple | None = None          # (waktu AMBIL, nomor kotak, alasan)
+    _found: tuple | None = None          # (PICK time, box number, reason)
     _cek: int = 0
     _batal: int = 0
     _tidak_ada: float | None = None
-    _base: tuple = (0, 0.0)              # (bacaan, ms OCR) saat barang dimulai
+    _base: tuple = (0, 0.0)              # (reads, OCR ms) when the item started
 
     @property
     def n_req(self) -> int:
@@ -83,7 +83,7 @@ class StressRun:
         return next(s.text for s in self.steps if s.kind == "req")
 
     def advance(self) -> Step | None:
-        """Langkah berikutnya (permintaan atau jeda); None = rencana selesai."""
+        """Next step (request or pause); None = the plan is done."""
         self.idx += 1
         step = self.current
         self.waiting = step is not None and step.kind == "pause"
@@ -107,10 +107,10 @@ class StressRun:
             elif what == "PICK CANCELLED":
                 self._batal += 1
                 if self._found is not None and self._found[1] == tid:
-                    self._found = None               # AMBIL yang batal tidak dihitung; tunggu AMBIL berikutnya
+                    self._found = None               # a cancelled PICK does not count; wait for the next PICK
 
     def check(self, now: float, phase: str, pick) -> str | None:
-        """Barang sekarang selesai? -> hasil ("PICK", "NOT FOUND", "TIMEOUT") atau None (lanjut mencari)."""
+        """Is the current item done? -> result ("PICK", "NOT FOUND", "TIMEOUT") or None (keep searching)."""
         if self.waiting or self.current is None:
             return None
         if self.until_taken:

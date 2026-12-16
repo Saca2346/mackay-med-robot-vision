@@ -1,12 +1,12 @@
 """
-Geometri poligon 4-titik untuk pipeline box + size_label.
+4-point polygon geometry for the box + size_label pipeline.
 
-Satu kotak = 4 titik sudut (x, y) dalam piksel. Kotak lurus (axis-aligned) juga
-disimpan sebagai 4 titik, jadi semua modul memakai satu format yang sama:
-  - detector    : hasil YOLO (OBB atau biasa) -> poligon 4 titik
-  - verifier    : size_label milik box mana (titik pusat di dalam poligon)
-  - evaluasi    : IoU poligon untuk TP / FP / FN
-  - cek label   : cari label yang saling tumpang tindih (label "longgar")
+One box = 4 corner points (x, y) in pixels. An axis-aligned box is also stored as 4 points, so every module uses
+the same format:
+  - detector    : YOLO result (OBB or plain) -> 4-point polygon
+  - verifier    : which box a size_label belongs to (centre inside the polygon)
+  - evaluation  : polygon IoU for TP / FP / FN
+  - label check : find labels that overlap each other ("loose" labels)
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import numpy as np
 
 
 def to_poly(pts) -> np.ndarray:
-    """Apa pun bentuknya (list 8 angka, (4,2), tuple) -> array float32 (4, 2)."""
+    """Whatever its shape (list of 8 numbers, (4,2), tuple) -> array float32 (4, 2)."""
     return np.asarray(pts, dtype=np.float32).reshape(4, 2)
 
 
@@ -26,7 +26,7 @@ def poly_area(poly) -> float:
 
 
 def poly_iou(a, b) -> float:
-    """IoU dua poligon cembung (convex): luas irisan / luas gabungan, 0..1."""
+    """IoU of two convex polygons: intersection area / union area, 0..1."""
     a = cv2.convexHull(to_poly(a)).reshape(-1, 2)
     b = cv2.convexHull(to_poly(b)).reshape(-1, 2)
     inter, _ = cv2.intersectConvexConvex(a, b)
@@ -37,7 +37,7 @@ def poly_iou(a, b) -> float:
 
 
 def frac_inside(a, b) -> float:
-    """Bagian luas poligon a yang berada di dalam poligon b, 0..1."""
+    """Share of polygon a's area that lies inside polygon b, 0..1."""
     pa = cv2.convexHull(to_poly(a)).reshape(-1, 2)
     pb = cv2.convexHull(to_poly(b)).reshape(-1, 2)
     area = poly_area(pa)
@@ -48,7 +48,7 @@ def frac_inside(a, b) -> float:
 
 
 def inside_fraction(poly, frame_size) -> float:
-    """Bagian luas poligon yang ada di dalam frame (w, h), 0..1 (0,6 = 60 % kotak terlihat)."""
+    """Share of the polygon's area inside the frame (w, h), 0..1 (0.6 = 60 % of the box visible)."""
     w, h = frame_size
     p = cv2.convexHull(to_poly(poly)).reshape(-1, 2)
     area = poly_area(p)
@@ -59,8 +59,8 @@ def inside_fraction(poly, frame_size) -> float:
 
 
 def poly_iom(a, b) -> float:
-    """Luas irisan / luas poligon yang LEBIH KECIL, 0..1. Tinggi kalau satu poligon hampir seluruhnya di dalam
-    yang lain (mis. punggung kotak yang sama terdeteksi terpotong), tetap rendah untuk kotak bersebelahan."""
+    """Intersection area / area of the SMALLER polygon, 0..1. High when one polygon lies almost entirely inside
+    the other (e.g. the same box spine detected cut off), stays low for neighbouring boxes."""
     a = cv2.convexHull(to_poly(a)).reshape(-1, 2)
     b = cv2.convexHull(to_poly(b)).reshape(-1, 2)
     inter, _ = cv2.intersectConvexConvex(a, b)
@@ -79,7 +79,7 @@ def point_in_poly(pt, poly) -> bool:
 
 
 def aabb(poly) -> tuple[float, float, float, float]:
-    """Kotak lurus terkecil yang memuat poligon: (x1, y1, x2, y2)."""
+    """Smallest axis-aligned box holding the polygon: (x1, y1, x2, y2)."""
     p = to_poly(poly)
     return float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max())
 
@@ -90,9 +90,9 @@ def aabb_poly(poly) -> np.ndarray:
 
 
 def rotated_rect_poly(cx: float, cy: float, length: float, width: float, theta_deg: float) -> np.ndarray:
-    """Persegi panjang panjang x lebar, diputar theta derajat di sekitar (cx, cy)."""
+    """Rectangle length x width, rotated by theta degrees around (cx, cy)."""
     t = math.radians(theta_deg)
-    ux, uy = math.cos(t), math.sin(t)          # arah sisi panjang
+    ux, uy = math.cos(t), math.sin(t)          # direction of the long side
     vx, vy = -math.sin(t), math.cos(t)         # arah sisi pendek
     hl, hw = length / 2.0, width / 2.0
     pts = [
@@ -105,14 +105,14 @@ def rotated_rect_poly(cx: float, cy: float, length: float, width: float, theta_d
 
 
 def axis_deviation_deg(poly) -> float:
-    """Seberapa miring kotak dari posisi lurus: 0 = lurus, 45 = paling miring."""
+    """How tilted the box is from upright: 0 = upright, 45 = most tilted."""
     (_, _), (w, h), ang = cv2.minAreaRect(to_poly(poly))
     a = abs(ang) % 90.0
     return float(min(a, 90.0 - a))
 
 
 def order_points(pts) -> np.ndarray:
-    """Urutkan 4 titik jadi: kiri-atas, kanan-atas, kanan-bawah, kiri-bawah."""
+    """Order the 4 points as: top-left, top-right, bottom-right, bottom-left."""
     p = to_poly(pts)
     s = p.sum(axis=1)
     d = np.diff(p, axis=1).ravel()
@@ -121,11 +121,11 @@ def order_points(pts) -> np.ndarray:
 
 def warp_upright(img: np.ndarray, poly, min_side: int = 48, pad: float = 0.04) -> np.ndarray:
     """
-    Potong area poligon (boleh miring) dan luruskan kemiringannya. Arah hasil
-    mengikuti arah foto (tidak dipaksa mendatar), karena arah teks berbeda per
-    merek: angka Terumo tegak, teks iVascular / Accuforce berjalan vertikal.
-    Rotasi 90 derajat untuk OCR dicoba di box_ocr.SizeTextReader.read().
-    pad = tambahan tepi (fraksi) supaya huruf di pinggir tidak terpotong.
+    Cut out the polygon area (may be tilted) and straighten its tilt. The result keeps the photo's orientation
+    (not forced horizontal), because the text direction differs per brand: Terumo numbers stand upright,
+    iVascular / Accuforce text runs vertically. The 90-degree rotation for OCR is tried in
+    box_ocr.SizeTextReader.read().
+    pad = extra margin (fraction) so letters at the edge are not cut off.
     """
     (cx, cy), (w, h), ang = cv2.minAreaRect(to_poly(poly))
     w, h = w * (1 + 2 * pad), h * (1 + 2 * pad)
@@ -146,9 +146,9 @@ def warp_upright(img: np.ndarray, poly, min_side: int = 48, pad: float = 0.04) -
 
 def parse_label_line(line: str, img_w: int, img_h: int):
     """
-    Satu baris label YOLO -> (class_id, poligon piksel) atau None.
-      OBB  : "cls x1 y1 x2 y2 x3 y3 x4 y4"  (9 angka, dinormalisasi 0..1)
-      biasa: "cls cx cy w h"                 (5 angka, dinormalisasi 0..1)
+    One YOLO label line -> (class_id, polygon in pixels) or None.
+      OBB  : "cls x1 y1 x2 y2 x3 y3 x4 y4"  (9 numbers, normalised 0..1)
+      plain: "cls cx cy w h"                 (5 numbers, normalised 0..1)
     """
     parts = line.split()
     if len(parts) == 9:
@@ -183,7 +183,7 @@ def draw_poly(img: np.ndarray, poly, color, thickness: int = 2) -> None:
 
 
 def put_label(img: np.ndarray, text: str, org, color, scale: float = 0.5) -> None:
-    """Teks dengan latar berwarna supaya terbaca di atas foto."""
+    """Text on a coloured background so it reads on top of a photo."""
     x, y = int(org[0]), int(org[1])
     (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
     y = max(th + 4, y)

@@ -1,14 +1,14 @@
 """
-Pindai SATU kotak dari dekat - depan, belakang, atau punggung (tombol b di scripts/test_webcam_box.py).
+Scan ONE box close up - front, back or spine (key b in scripts/test_webcam_box.py).
 
-Membaca SEMUA kode di gambar (barcode 1D GS1-128 Terumo, DataMatrix / QR Boston Scientific, QR non-GS1 seperti
-alamat web) dan SELURUH teks (OCR petak-petak resolusi penuh, tegak dan diputar 90 derajat), lalu menyusun kartu data:
-  kode      : jenis, GTIN (+ isi katalog), kedaluwarsa, LOT, nomor seri, atau teks mentah
-  REF       : kode katalog pabrik -> produk + ukuran (iVascular, Terumo)
-  teks      : nama produk, diameter, panjang yang terbaca
-  keputusan : dibandingkan dengan permintaan (decide_multi: MATCH hanya dengan >= 2 bukti independen, tanpa
-              bukti yang bertentangan) + daftar sumber yang cocok / bertentangan
-Sumber-sumber yang saling bertentangan (mis. REF 2.5 x 24 tapi teks 2.5 x 29) selalu ditampilkan, tidak disembunyikan.
+Reads EVERY code in the image (Terumo 1D GS1-128 barcodes, Boston Scientific DataMatrix / QR, non-GS1 QR such as web
+addresses) and ALL the text (full-resolution tiled OCR, upright and turned 90 degrees), then builds a data card:
+  code      : type, GTIN (+ catalogue entry), expiry, LOT, serial number, or the raw text
+  REF       : the maker's catalogue code -> product + size (iVascular, Terumo)
+  text      : product name, diameter, length read
+  decision  : compared with the request (decide_multi: MATCH only with >= 2 independent sources and no
+              contradicting source) + the list of agreeing / contradicting sources
+Conflicting sources (e.g. REF 2.5 x 24 but text 2.5 x 29) are always shown, never hidden.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from src.box_verifier import Evidence, decide_multi, describe_request, parse_ide
 
 
 def read_all_codes(img: np.ndarray) -> list[dict]:
-    """Semua kode yang bisa didekode (juga yang bukan GS1). -> [{format, text, gs1 (Gs1Code|None)}]."""
+    """Every code that can be decoded (also non-GS1 ones). -> [{format, text, gs1 (Gs1Code|None)}]."""
     try:
         import zxingcpp
     except ImportError:
@@ -41,14 +41,14 @@ def read_all_codes(img: np.ndarray) -> list[dict]:
     for v, _ in _variants(img, 4000):                  # dipertajam, diperbesar 2x
         add(zxingcpp.read_barcodes(v))
         add(zxingcpp.read_barcodes(v, binarizer=zxingcpp.Binarizer.GlobalHistogram))
-    # foto ponsel 12 MP: barcode besar sering baru terbaca setelah gambar diperkecil (terukur: Sapphire 3,
-    # barcode Code 128 terbaca di skala 0,5 - 0,25 dan tidak di resolusi penuh)
+    # 12 MP phone photo: a large barcode often reads only after the image is downscaled (measured: Sapphire 3,
+    # the Code 128 barcode read at scale 0.5 - 0.25 and not at full resolution)
     for sc in (0.5, 0.35, 0.25):
         if max(img.shape[:2]) * sc < 800:
             break
         small = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
         add(zxingcpp.read_barcodes(small))
-        for v, _ in _variants(small, 4000):           # terukur: Sapphire 3 hanya terbaca di skala 0,35 x2 tajam
+        for v, _ in _variants(small, 4000):           # measured: Sapphire 3 read only at scale 0.35, 2x sharpened
             add(zxingcpp.read_barcodes(v))
             add(zxingcpp.read_barcodes(v, binarizer=zxingcpp.Binarizer.GlobalHistogram))
     return list(seen.values())
@@ -58,7 +58,7 @@ def _starts(n: int, tile: int, step: int) -> list[int]:
     if n <= tile:
         return [0]
     out = list(range(0, n - tile, step))
-    return out + [n - tile]                              # petak terakhir menempel tepi: seluruh gambar tercakup
+    return out + [n - tile]                              # the last tile touches the edge: the whole image is covered
 
 
 def _grid(img: np.ndarray, tile: int = 1280, overlap: float = 0.2):
@@ -70,10 +70,11 @@ def _grid(img: np.ndarray, tile: int = 1280, overlap: float = 0.2):
 
 
 def read_all_text(img: np.ndarray, reader, cfg: dict):
-    """OCR tegak dan diputar 90 derajat. -> (semua token, identitas).
-    Nama produk dan ANGKA UKURAN hanya dari gambar UTUH (ukuran asli dan setengah): petak bisa memotong angka besar
-    ('2.5' jadi '5' - terukur pada foto close-up Accuforce). Kalau lintasan utuh memberi angka yang BERBEDA, angka
-    itu ditandai ragu (tidak dipakai). Petak resolusi penuh hanya untuk teks kecil: REF, LOT, teks GTIN."""
+    """OCR upright and turned 90 degrees. -> (all tokens, identity).
+    The product name and the SIZE NUMBERS come only from the WHOLE image (original size and half): a tile can cut a
+    large number ('2.5' becomes '5' - measured on an Accuforce close-up photo). When the whole-image pass gives
+    DIFFERENT numbers, those numbers are marked doubtful (not used). Full-resolution tiles only for small text: REF,
+    LOT, GTIN text."""
     rng = (tuple(cfg["matching"]["diameter_range_mm"]), tuple(cfg["matching"]["length_range_mm"]))
     tokens, idents = [], []
     for rot in (None, cv2.ROTATE_90_CLOCKWISE):

@@ -1,14 +1,14 @@
 """
-Pesanan: satu atau beberapa barang, masing-masing dengan jumlahnya, dikerjakan berurutan.
+Order: one or more items, each with its quantity, done one after the other.
 
-Satu baris yang diketik di terminal (atau --request):
-  angiolite 2.5 29                                  satu kotak
-  2 kotak angiolite 2.5 29                          dua kotak yang sama ("jumlah 2" / "qty 2" juga bisa)
-  angiolite 2.5 29; accuforce 2.75 20 jumlah 2      dua barang berbeda (pemisah: ";"  " + "  "dan"  "serta"  "lalu")
-  + essential pro 3 40                              DITAMBAHKAN ke antrean (awalan "+" atau "tambah")
-  lewati                                            barang sekarang dilewati, lanjut ke barang berikutnya
-Baris biasa MENGGANTI pesanan yang sedang berjalan (permintaan yang tiba-tiba berubah). Dulu dua baris yang diketik
-cepat berturut-turut membuat baris pertama hilang tanpa pemberitahuan, dan jumlah hanya bisa diatur lewat --qty.
+One line typed in the terminal (or --request):
+  angiolite 2.5 29                                  one box
+  2 kotak angiolite 2.5 29                          two of the same box ("jumlah 2" / "qty 2" work too)
+  angiolite 2.5 29; accuforce 2.75 20 jumlah 2      two different items (separators: ";"  " + "  "dan"  "serta"  "lalu")
+  + essential pro 3 40                              ADDED to the queue (prefix "+" or "tambah")
+  lewati                                            skip the current item, go on to the next one
+A plain line REPLACES the running order (a request that suddenly changes). Before, two lines typed quickly one
+after the other lost the first line without notice, and the quantity could only be set with --qty.
 """
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ def parse_item(text: str, catalog=None) -> Item:
 
 
 def parse_order(text: str, catalog=None) -> list[Item]:
-    """Satu baris pesanan -> daftar barang. Satu barang tidak jelas -> ValueError untuk seluruh baris (tidak ada
-    barang yang diam-diam terlewat)."""
+    """One order line -> list of items. One unclear item -> ValueError for the whole line (no item is
+    skipped silently)."""
     parts = [p for p in _SPLIT.split(text or "") if p and p.strip(" ,.")]
     if not parts:
         raise ValueError("permintaan kosong")
@@ -56,7 +56,7 @@ def parse_order(text: str, catalog=None) -> list[Item]:
 
 
 def order_command(text: str, catalog=None) -> tuple[str, list[Item]]:
-    """-> ("replace" | "add" | "skip", barang)."""
+    """-> ("replace" | "add" | "skip", item)."""
     t = (text or "").strip()
     if t.lower() in _SKIP:
         return "skip", []
@@ -67,12 +67,12 @@ def order_command(text: str, catalog=None) -> tuple[str, list[Item]]:
 
 
 class OrderQueue:
-    """Barang yang masih menunggu setelah barang yang sedang dicari, plus hasil tiap barang yang sudah selesai."""
+    """Items still waiting after the one being searched for, plus the result of every finished item."""
 
     def __init__(self, items=()):
         self.pending: deque[Item] = deque(items)
         self.current: Item | None = None
-        self.results: list[tuple[str, int, int, str]] = []    # (barang, diminta, terambil, akhir)
+        self.results: list[tuple[str, int, int, str]] = []    # (item, requested, taken, end state)
 
     def start_next(self) -> Item | None:
         self.current = self.pending.popleft() if self.pending else None
