@@ -4,6 +4,34 @@ Newest entry first. One entry per finished piece of work: date, who, what change
 The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` in the tag
 `archive/aipc-rescue-20261213` (the branch of that name was deleted on 15 Dec; `git show archive/aipc-rescue-20261213:docs/HANDOFF.md`).
 
+## 2026-12-16 - Claude Code (laptop session): desktop evaluation kit, GTIN pairing, location mode (`eval/`, `RUN_DESKTOP.md`)
+
+* Owner (16 Dec): test on every image, accuracy and time, on his GPU desktop (`C:\Users\User\Documents\Mackay_Vision`),
+  from GitHub; draft GTIN rows for the products outside the catalogue.
+* `eval/RUN_FULL_EVAL.bat`: the reader's own modes with `final_1208.py` FINAL_FLAGS: every box counted (`score` Tasks
+  1-2, `task3`, `live` 3 webcam sets: `--stop-at-pick 0 --focus -1 --expand 0`), `drive` (Leo's 39 photos), timing
+  (`time`, `task3` with the defaults). `results\` = a junction to `eval\data\results` (test data zip from the team
+  Drive, hospital photos, ignored by Git). `aipc/tasks/task3_positions.json` (box -> centre x of the 29 Oct shelf
+  stills, from the AI PC) added: `task3` scores with it.
+* `eval/pair_gtin_size.py` + `eval/PAIR_GTIN_SIZE.bat`: GS1 barcodes decoded with zxing-cpp, each paired with the
+  detected box that holds it, that box read with the reader's full read; `gtin_draft.csv` (verified=0) and
+  `check_catalog.csv` (pairing vs the owner-verified catalogue). Laptop check (no model): 113 barcodes / 103 GTIN reads
+  on Leo's 39 photos, 47 unique GTINs of products outside the catalogue; FDA GUDID knows 1 of 47 (Permanent Sled Bag),
+  so the sizes must come from the photos or the hospital's master list. On the "Xience Skypoint" photo the barcode read
+  is a Boston Scientific GTIN: the file name is not the product of every box.
+* Tested: the barcode part of `pair_gtin_size.py` on the laptop (Synergy photo: 9 GTINs); `.bat` files ASCII + CRLF;
+  `pytest tests -q` without the 3 files that load models: 476 passed on the laptop. NOT run: the eval and the pairing with the model (no model runs on the laptop): first run on
+  the desktop.
+* Open: the eval results; the owner's review of every draft GTIN row.
+* Location mode (owner, 16 Dec): `eval/slot_mode.py` + `eval/RUN_SLOT_MODE.bat`. Per Task 3 / webcam-set request,
+  same photo: CURRENT reader; SLOT = inventory lookup -> slot -> only that box read with the reader's own `full` and rules
+  (text rule's shelf uniqueness from the look's skim), fallback to the current reader when not MATCH, "not on the shelf"
+  from the inventory for absent products; LOCATION = the slot's box unread; MOVED = the slot points at the neighbour
+  (the one-box verify must refuse it). Laptop check (no model): the slot lookup maps 20 / 20 Task 3 requests and
+  40 / 40 webcam-set requests to exactly their box, 21 / 21 absent requests to no slot. Location is NOT evidence: the
+  map in this data is right by construction; a picking rule that trusts it would need the owner's written decision
+  (AGENTS.md rule 1). Not run with the model yet.
+
 ## 2026-12-15 (evening) - Claude Code (desktop session): license AGPL-3.0
 
 * Owner (15 Dec): the public repository is under the GNU AGPL-3.0 (`LICENSE`, the FSF text): the detector is trained and

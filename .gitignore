@@ -38,3 +38,9 @@ kit/output/
 kit/example_photos/
 README_TEAM_FILES.txt
 aipc/tasks/out/
+
+# desktop evaluation (RUN_DESKTOP.md): test data (hospital photos) and outputs stay out of Git
+eval/data/
+eval/gtin_pair_out/
+eval/slot_out/
+eval/run_all_log.txt
