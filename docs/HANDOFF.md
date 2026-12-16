@@ -4,6 +4,22 @@ Newest entry first. One entry per finished piece of work: date, who, what change
 The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md` in the tag
 `archive/aipc-rescue-20261213` (the branch of that name was deleted on 15 Dec; `git show archive/aipc-rescue-20261213:docs/HANDOFF.md`).
 
+## 2026-12-16 (night) - Claude Code (desktop session): GTIN pairing + location mode run; 32 draft catalogue rows
+
+* Run on the RTX 5060 Ti desktop (worktree `C:\mv_eval`, venv of `C:\mackay`, test data linked): `pair_gtin_size.py`
+  on Leo's 67 photos: 110 barcodes, 89 GTINs, 80 not in the catalogue, 43 with one agreed size; method check 8 / 8.
+  Same script on the 209 shelf stills (Task 3 + 3 webcam sets): 206 / 206 sizes equal the catalogue, no new GTIN.
+  Two decoded GTINs fail the GS1 check digit (`05413206912411` on the Nagomi 3 x 24 box, `00763000722858`): misreads;
+  `pair_gtin_size.py` should reject them (not changed yet).
+* Owner (16 Dec): the 32 drafts of catalogue products with a read size added to `data/gtin_catalog.csv` with
+  `verified=0` (agent 15, nc emerge 17; crops checked by Claude for agent 3.5 x 20 and nc emerge 3.5 x 15; all 32 follow
+  the brand's GTIN numbering order). They do not count for MATCH until the owner verifies them (`box_verifier.py`).
+  Not added: 6 GTINs of these products without a read size, 42 drafts of products outside the 14 names.
+* `slot_mode.py` (81 requests + 21 absent): CURRENT 72 / 81, median 1.54 s, max 5.87 s; SLOT + one-box verify 74 / 81,
+  median 1.81 s, max 4.10 s, absent answered in 0.08 s; LOCATION (no OCR) 81 / 81 but 60 / 60 wrong boxes when the box
+  moved, where the one-box verify refused 60 / 60. 0 wrong boxes in CURRENT and SLOT.
+* Tests: 491 passed. Not run: `RUN_FULL_EVAL.bat`, `catalog_report.py`.
+
 ## 2026-12-16 - Claude Code (laptop session): desktop evaluation kit, GTIN pairing, location mode (`eval/`, `RUN_DESKTOP.md`)
 
 * Owner (16 Dec): test on every image, accuracy and time, on his GPU desktop (`C:\Users\User\Documents\Mackay_Vision`),
