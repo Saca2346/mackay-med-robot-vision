@@ -1,8 +1,8 @@
 # Run everything on a Windows desktop with an NVIDIA GPU
 
 Step-by-step for the folder `C:\Users\User\Documents\Mackay_Vision` (16 Dec 2026). It covers: set-up, the 6 example
-photos, the full evaluation of every scored image set (accuracy + time), and pairing each GTIN barcode with the size
-printed on the same box. Everything runs on this desktop: no AI PC, SSH or internet is needed after set-up.
+photos, the full evaluation of every scored image set (accuracy + time), pairing each GTIN barcode with the size
+printed on the same box, and the location mode (shelf slot + verify one box) against the current reader. Everything runs on this desktop: no AI PC, SSH or internet is needed after set-up.
 
 Two zips come from the team Drive folder, because they hold hospital photos and must never go into Git:
 
@@ -93,13 +93,28 @@ No draft row is used until the owner has reviewed it against its crop. Products 
 visible barcode stay without a size: the full GTIN list of every size comes from the hospital's or the distributor's
 master list, not from photos.
 
-## 8. Send the results back
+## 8. Location mode + verify one box, compared with the current reader
 
-Zip `aipc\tasks\out\eval1216_*` and `eval\gtin_pair_out\` and put them in the team Drive folder (not in Git, not in a
-public place: the crops are hospital photos). Claude then builds the confusion matrices, the time per set and the
-cross-check of Leo's photos against their barcodes.
+Double-click `eval\RUN_SLOT_MODE.bat`. For every Task 3 request (41) and webcam-set request (40), on the same photo:
 
-## 9. If something goes wrong
+| Mode | What it does |
+| --- | --- |
+| CURRENT | the reader as today: skim, focus, read, stop at the first PICK |
+| SLOT | the request looked up in the shelf inventory -> its slot -> only the box at that slot is read, with the same rules (two sources or the text rule, date for a dated request). MATCH = PICK; else the current reader on the whole shelf (fallback). Not in the inventory: "not on the shelf" at once |
+| LOCATION | the box at the slot, nothing read (an OCR-free location mode) |
+| MOVED | a moved box simulated (the slot points at the neighbour): LOCATION picks the wrong box; the one-box verify must refuse it |
+
+Output `eval\slot_out\summary.md` (right / wrong / time per mode and set) and `slot_mode.json` (every request).
+The shelf map here is right by construction (same-day inventory and positions); on the robot it must be kept up to
+date, and MOVED shows why a location alone is not enough to pick.
+
+## 9. Send the results back
+
+Zip `aipc\tasks\out\eval1216_*`, `eval\gtin_pair_out\` and `eval\slot_out\` and put them in the team Drive folder (not
+in Git, not in a public place: the crops are hospital photos). Claude then builds the confusion matrices, the time per
+set, the cross-check of Leo's photos against their barcodes and the location-mode comparison.
+
+## 10. If something goes wrong
 
 | Message | Fix |
 | --- | --- |
@@ -111,4 +126,4 @@ cross-check of Leo's photos against their barcodes.
 | GPU out of memory | Close other GPU programs; the defaults use about 5-9 GB. |
 
 Do not edit `data\gtin_catalog.csv` by hand without the owner's review, and do not commit `eval\data`,
-`eval\gtin_pair_out` or `aipc\tasks\out` (Git ignores them).
+`eval\gtin_pair_out`, `eval\slot_out` or `aipc\tasks\out` (Git ignores them).
