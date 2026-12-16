@@ -60,6 +60,10 @@ line must be `KIT READY`, with the OCR on the GPU (`OCR sessions 3, on the GPU 3
 Double-click `kit\2_RUN_EXAMPLES.bat`. Expected: Task 1 Drive photo PICK box 1, Task 1 mentor's photo PICK box 4,
 Task 2 Drive photo PICK box 17, Task 3 K04 and K10 PICK, `angiolite 4 x 29` no box verified. Outputs in `kit\output\`.
 
+**One click for steps 6-8:** `eval\RUN_ALL.bat` runs the GTIN pairing (step 7), the location mode (step 8) and the
+full evaluation (step 6, the long one, last) one after another without stopping, and writes everything they print to
+`eval\run_all_log.txt`. Each test can also be started on its own as below.
+
 ## 6. Full evaluation: accuracy and time on every image set
 
 Double-click `eval\RUN_FULL_EVAL.bat`. It links `results\` in the repository to `eval\data\results` (a junction, ignored
@@ -110,7 +114,7 @@ date, and MOVED shows why a location alone is not enough to pick.
 
 ## 9. Send the results back
 
-Zip `aipc\tasks\out\eval1216_*`, `eval\gtin_pair_out\` and `eval\slot_out\` and put them in the team Drive folder (not
+Zip `aipc\tasks\out\eval1216_*`, `eval\gtin_pair_out\`, `eval\slot_out\` and `eval\run_all_log.txt` and put them in the team Drive folder (not
 in Git, not in a public place: the crops are hospital photos). Claude then builds the confusion matrices, the time per
 set, the cross-check of Leo's photos against their barcodes and the location-mode comparison.
 

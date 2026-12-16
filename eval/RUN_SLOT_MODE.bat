@@ -24,5 +24,5 @@ mklink /J "%REPO%\results" "%DATA%\results"
 echo.
 echo DONE. Send the folder %EVAL%slot_out to Claude through the team Drive.
 :end
-pause
+if not defined NOPAUSE pause
 endlocal

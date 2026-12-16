@@ -50,5 +50,5 @@ echo [C2] Timing, Task 3 (defaults)
 echo.
 echo DONE. Send the folders %T%\out\eval1216_* (team Drive: they hold hospital photo names, not photos).
 :end
-pause
+if not defined NOPAUSE pause
 endlocal
