@@ -72,6 +72,9 @@ fx,fy,cx,cy` (grasp point cloud), `--look same` (skim the shelf first, as the ro
 reader before 13 Dec). Output per run in `kit/output/<photo>_<time>/`: `result.json`, `preview.jpg`, `crops/`,
 `grasp.jsonl`. Details: `kit/README.md`.
 
+Full evaluation on a desktop GPU (accuracy and time on every scored image set) and pairing GTIN barcodes with the printed
+size: `RUN_DESKTOP.md` (`eval/`; the test photos come from the team Drive, not from Git).
+
 ## How it decides
 
 A PICK needs two independent sources read on the box (for example the printed size and the REF code, or the GTIN
