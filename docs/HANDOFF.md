@@ -9,8 +9,15 @@ The log of the work before this branch (7 Oct - 14 Dec 2026) is `docs/HANDOFF.md
 * Run on the RTX 5060 Ti desktop (worktree `C:\mv_eval`, venv of `C:\mackay`, test data linked): `pair_gtin_size.py`
   on Leo's 67 photos: 110 barcodes, 89 GTINs, 80 not in the catalogue, 43 with one agreed size; method check 8 / 8.
   Same script on the 209 shelf stills (Task 3 + 3 webcam sets): 206 / 206 sizes equal the catalogue, no new GTIN.
-  Two decoded GTINs fail the GS1 check digit (`05413206912411` on the Nagomi 3 x 24 box, `00763000722858`): misreads;
-  `pair_gtin_size.py` should reject them (not changed yet).
+  Two decoded GTINs fail the GS1 check digit (`05413206912411` on the Nagomi 3 x 24 box, `00763000722858`): misreads.
+  `pair_gtin_size.py` now rejects a GTIN that fails the check digit (zxing-cpp does not check the (01) element): not
+  paired, not drafted, listed in `rejected.csv`. Rerun on the same photos: Leo's 1 read rejected (`00763000722858`),
+  shelf stills 9 reads rejected (`05413206912411`, 0 drafts left), every other GTIN and size unchanged. Tests:
+  `tests/test_pair_gtin_size.py` (every catalogue GTIN passes, the two misreads fail, GS1 parse, split).
+* Method check of `pair_gtin_size.py` only against catalogue rows with `verified=1` (it used every row: after the 32
+  drafts were added it read 46 / 46, 38 of them against its own drafts). A GTIN that is a catalogue draft is drafted
+  again, marked "already in data/gtin_catalog.csv as verified=0" with "same size" or "SIZE DIFFERS". Rerun on Leo's
+  photos: method check 8 / 8, 79 drafts, the 32 catalogue drafts read again with the same size (0 differ). 497 passed.
 * Owner (16 Dec): the 32 drafts of catalogue products with a read size added to `data/gtin_catalog.csv` with
   `verified=0` (agent 15, nc emerge 17; crops checked by Claude for agent 3.5 x 20 and nc emerge 3.5 x 15; all 32 follow
   the brand's GTIN numbering order). They do not count for MATCH until the owner verifies them (`box_verifier.py`).
